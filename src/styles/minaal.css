@@ -866,17 +866,11 @@
   height: var(--mn-frame-h);
   padding: var(--mn-frame-pad);
   background: var(--mn-logo-bg);
-  filter: grayscale(1);
-  transition: filter 0.3s var(--mn-ease);
 }
 
 .mn-marquee__frame--dark {
   background: #1f1f1f;
   box-shadow: inset 0 0 0 1px var(--mn-line);
-}
-
-.mn-marquee__frame:hover {
-  filter: none;
 }
 
 .mn-site .mn-marquee__frame img {
@@ -2830,10 +2824,6 @@
 
   .mn-logo-tile figcaption {
     font-size: 0.6875rem;
-  }
-
-  .mn-logo-tile__image img {
-    filter: grayscale(1);
   }
 
   .mn-industry-list button {

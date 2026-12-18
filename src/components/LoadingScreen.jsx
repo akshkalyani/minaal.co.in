@@ -34,7 +34,7 @@ const LoadingScreen = () => {
       </h1>
 
       <div className="mn-loader__line" />
-      <p className="mn-loader__sub">Outdoor Media · Outsized Impact</p>
+      <p className="mn-loader__sub">Accelerate your brand.</p>
     </div>
   );
 };

@@ -22,7 +22,7 @@ const CTASection = ({
       Make your next move.
     </>
   ),
-  tagline = "Strategy. Creative. Execution.",
+  tagline = "Accelerate your brand.",
   actionLabel = "Plan your campaign",
   actionTo = "/contact",
 }) => {

@@ -55,7 +55,6 @@ export const PHOTOS = {
   koraNight: "/hero/kora-night.png",
   rkMorning: "/hero/rk-morning.png",
   rkNight: "/hero/rk-night.png",
-  royalEnfield: "/hero/royalenfield.png",
 };
 
 export const HERO_IMAGES = Object.values(PHOTOS);
@@ -370,18 +369,6 @@ export const CAMPAIGNS = [
     images: gallery("kia-motors", 2),
   },
   {
-    brand: "ROYAL ENFIELD",
-    brandSub: "Motorcycles",
-    eyebrow: "Highway hoarding / Automotive brand",
-    title: "Royal Enfield Campaign",
-    description: "Large-format hoarding on a high-speed city corridor",
-    shortTitle: "Royal Enfield",
-    shortDescription: "Highway hoarding · Rajkot",
-    tags: ["Billboard", "Highway"],
-    categories: ["billboard"],
-    images: gallery("royal-enfield", 1),
-  },
-  {
     brand: "EQUITY HYUNDAI",
     brandSub: "Automotive",
     eyebrow: "Divider kiosks / Automotive brand",
@@ -440,18 +427,6 @@ export const CAMPAIGNS = [
     tags: ["Billboard", "Highway"],
     categories: ["billboard"],
     images: gallery("kamal-cement", 2),
-  },
-  {
-    brand: "RMC",
-    brandSub: "Civic campaign",
-    eyebrow: "Unipoles / Public sector",
-    title: "RMC Campaign",
-    description: "Unipoles carrying public messaging along main roads",
-    shortTitle: "RMC",
-    shortDescription: "Unipoles · Rajkot",
-    tags: ["Unipole"],
-    categories: ["unipole"],
-    images: gallery("rmc", 2),
   },
   {
     brand: "ATMIYA",
