@@ -65,12 +65,16 @@ const Footer = () => {
       <Container>
         <div className="mn-footer__grid">
           <div className="mn-footer__brand">
-            <Brand showMark={false} />
-            <p>Real places. Lasting impressions.</p>
+            <Brand showMark={false} isWhite={true} />
+            <p>Accelerate your brand.</p>
             <ul className="mn-footer__social">
               {SOCIAL_LINKS.map((social) => (
                 <li key={social.label}>
-                  <a href={social.href} target="_blank" rel="noopener noreferrer">
+                  <a
+                    href={social.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
                     {social.label}
                   </a>
                 </li>

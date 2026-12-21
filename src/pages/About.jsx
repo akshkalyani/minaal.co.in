@@ -58,7 +58,7 @@ const DesktopAbout = () => (
         <div className="mn-story__text">
           <Eyebrow>Our story</Eyebrow>
           <h2 className="mn-heading mn-heading--md">
-            Accelerating brands since 1999.
+            Accelerate your brand — since 1999.
           </h2>
           <p>
             Minaal Publicity has established itself as Saurashtra’s premier

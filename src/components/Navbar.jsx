@@ -3,13 +3,21 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { ArrowUpRight, Button, Container, Eyebrow } from "./ui";
 import { CONTACT, NAV_LINKS, SHOW_IT_SERVICES } from "../data/site";
 
-export const Brand = ({ showMark = true }) => (
+export const Brand = ({ showMark = true, isWhite = false }) => (
   <Link to="/" className="mn-brand" aria-label="Minaal Publicity home">
     {showMark && <img src="/logo.png" alt="" className="mn-brand__mark" />}
-    <span className="mn-brand__text">
-      <span className="mn-brand__name">MINAAL</span>
-      <span className="mn-brand__sub">Publicity</span>
-    </span>
+    {isWhite ? (
+      <img
+        src="/minaal-redef.png"
+        alt="minaal-white"
+        className="mn-brand__mark"
+      />
+    ) : (
+      <span className="mn-brand__text">
+        <span className="mn-brand__name">MINAAL</span>
+        <span className="mn-brand__sub">Publicity</span>
+      </span>
+    )}
   </Link>
 );
 
@@ -22,7 +30,9 @@ const MobileMenu = ({ id }) => (
         {NAV_LINKS.map((link, index) => (
           <li key={link.to}>
             <NavLink to={link.to} end className="mn-menu__link">
-              <span className="mn-menu__num">{String(index + 1).padStart(2, "0")}</span>
+              <span className="mn-menu__num">
+                {String(index + 1).padStart(2, "0")}
+              </span>
               <span className="mn-menu__label">{link.label}</span>
               <ArrowUpRight size={22} />
             </NavLink>
@@ -49,7 +59,9 @@ const MobileMenu = ({ id }) => (
         )}
       </Container>
     </div>
-    <Container className="mn-menu__region">Rajkot / Saurashtra / Gujarat</Container>
+    <Container className="mn-menu__region">
+      Rajkot / Saurashtra / Gujarat
+    </Container>
   </div>
 );
 
@@ -102,7 +114,9 @@ const Navbar = () => {
           aria-controls="mn-mobile-menu"
           onClick={() => setIsOpen((open) => !open)}
         >
-          <span className="mn-nav__toggle-label">{isOpen ? "Close" : "Menu"}</span>
+          <span className="mn-nav__toggle-label">
+            {isOpen ? "Close" : "Menu"}
+          </span>
           <span className="mn-nav__toggle-icon" aria-hidden="true">
             <span />
             <span />
