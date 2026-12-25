@@ -40,9 +40,7 @@ const HomeHero = () => (
           <br />
           Own the outdoors.
         </h1>
-        <p className="mn-home-hero__tagline">
-          Accelerate your brand.
-        </p>
+        <p className="mn-home-hero__tagline">Accelerate your brand.</p>
         <p className="mn-home-hero__lead">
           Transform your brand visibility with strategic billboard placements.
           We create landmarks that drive results.

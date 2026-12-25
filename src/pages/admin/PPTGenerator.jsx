@@ -1,0 +1,2227 @@
+import React, { useState, useRef, useCallback, useEffect } from "react";
+import { MdPhone, MdEmail, MdLanguage } from "react-icons/md";
+import { useNavActions } from "../../admin/NavActionsContext";
+
+// ── PPTX constants (LAYOUT_WIDE 13.33" × 7.5") ─────────────────
+const W = 13.333333,
+  H = 7.5;
+const X = (p) => (p * W) / 100;
+const Y = (p) => (p * H) / 100;
+const BX = X(4),
+  BY = Y(18),
+  BW = X(64.4),
+  BH = Y(73.5);
+
+// ── Slide factories ─────────────────────────────────────────────
+
+function newCoverSlide() {
+  return {
+    id: Date.now() + Math.random(),
+    type: "cover",
+    name: "Cover",
+    title: "",
+    clientName: "",
+  };
+}
+function newRegularSlide() {
+  return {
+    id: Date.now() + Math.random(),
+    type: "regular",
+    title: "Accelerate Your Brand!",
+    address: "",
+    backlit: true,
+    isKiosk: false,
+    widthFt: "20",
+    heightFt: "10",
+    poles: "",
+    displays: "",
+    size: "",
+    rate: "",
+    specialRate: "",
+    photo: "",
+    photoX: 50,
+    photoY: 50,
+    photoScale: 1,
+    fit: "cover",
+  };
+}
+function newThankyouSlide() {
+  return {
+    id: Date.now() + Math.random(),
+    type: "thankyou",
+    name: "Thank You",
+  };
+}
+function newTnCSlide() {
+  return {
+    id: Date.now() + Math.random(),
+    type: "tnc",
+    name: "Terms & Conditions",
+    terms: TNC_ITEMS.join("\n"),
+  };
+}
+
+// ── Default site list for address autocomplete ──────────────────
+const SITE_LIST = [
+  { label: "YAGNIK ROAD, NR. MALAVIYA CHOWK (PREMIUM SOLO) — 20×10 Backlit", address: "YAGNIK ROAD, NR. MALAVIYA CHOWK (PREMIUM SOLO)", widthFt: "20", heightFt: "10", backlit: true, isKiosk: false },
+  { label: "UNIVERSITY ROAD, NR. PANCHAYAT CHOWK (MOST PREMIUM SOLO SITE OF CITY) — 10×20 Backlit", address: "UNIVERSITY ROAD, NR. PANCHAYAT CHOWK (MOST PREMIUM SOLO SITE OF CITY)", widthFt: "10", heightFt: "20", backlit: true, isKiosk: false },
+  { label: "GONDAL ROAD, NR. MERCEDES-BENZ SHOWROOM — 20×10 Backlit", address: "GONDAL ROAD, NR. MERCEDES-BENZ SHOWROOM", widthFt: "20", heightFt: "10", backlit: true, isKiosk: false },
+  { label: "NAGRIK BANK CHOWK, FCG. BHAKTINAGAR CIRCLE — 10×20 Backlit", address: "NAGRIK BANK CHOWK, FCG. BHAKTINAGAR CIRCLE", widthFt: "10", heightFt: "20", backlit: true, isKiosk: false },
+  { label: "YAGNIK ROAD, OPP. D.H. COLLEGE (LARGEST SITE ON RD) — 41×20 Frontlit", address: "YAGNIK ROAD, OPP. D.H. COLLEGE (LARGEST SITE ON RD)", widthFt: "41", heightFt: "20", backlit: false, isKiosk: false },
+  { label: "TRIKON BAUG, MAIN CIRCLE — 20×20 Backlit", address: "TRIKON BAUG, MAIN CIRCLE", widthFt: "20", heightFt: "20", backlit: true, isKiosk: false },
+  { label: "TRIKON BAUG, MAIN CIRCLE — 20×20 Frontlit", address: "TRIKON BAUG, MAIN CIRCLE (FRONTLIT)", widthFt: "20", heightFt: "20", backlit: false, isKiosk: false },
+  { label: "MOKAJI CIRCLE, NANA MAVA ROAD — 20×10 Backlit", address: "MOKAJI CIRCLE, NANA MAVA ROAD", widthFt: "20", heightFt: "10", backlit: true, isKiosk: false },
+  { label: "DR. HOMI DASTUR MARG, OPP. RAJMANDIR FOOD ZONE — Kiosk 16 Poles / 32 Displays", address: "DR. HOMI DASTUR MARG (OPP. RAJMANDIR FOOD ZONE / ZAFAR TEA ROAD), RAJKOT", isKiosk: true, poles: "16", displays: "32", backlit: true },
+  { label: "MAVDI MAIN ROAD, 150 FT. RING ROAD — Kiosk 15 Poles / 30 Displays", address: "MAVDI MAIN ROAD, 150 FT. RING ROAD", isKiosk: true, poles: "15", displays: "30", backlit: true },
+  { label: "MAVDI ROAD, 150 FT. RING ROAD — Kiosk 15 Poles / 30 Displays", address: "MAVDI ROAD, 150 FT. RING ROAD", isKiosk: true, poles: "15", displays: "30", backlit: true },
+  { label: "TRIKON BAUG CIRCLE TO JUBILEE CIRCLE ROAD — Kiosk 25 Poles / 50 Displays", address: "TRIKON BAUG CIRCLE TO JUBILEE CIRCLE ROAD", isKiosk: true, poles: "25", displays: "50", backlit: true },
+  { label: "UNIVERSITY ROAD ZONE, PREMIUM RESIDENCE AREA — Kiosk 50 Poles / 100 Displays", address: "UNIVERSITY ROAD ZONE, PREMIUM RESIDENCE AREA", isKiosk: true, poles: "50", displays: "100", backlit: true },
+  { label: "SHEETAL PARK MAIN ROAD, 150FT RING ROAD TO JAMNAGAR ROAD — Kiosk 100 Poles / 200 Displays", address: "SHEETAL PARK MAIN ROAD, 150FT. RING ROAD TO JAMNAGAR ROAD", isKiosk: true, poles: "100", displays: "200", backlit: true },
+  { label: "EQUITY HYUNDAI (AAJI GIDC) BRIDGE, 80 FT. ROAD — Kiosk 18 Poles / 36 Displays", address: "EQUITY HYUNDAI (AAJI GIDC) BRIDGE, 80 FT. ROAD", isKiosk: true, poles: "18", displays: "36", backlit: true },
+  { label: "AAJI DAM CIRCLE ZONE — Kiosk 35 Poles / 70 Displays", address: "AAJI DAM CIRCLE ZONE", isKiosk: true, poles: "35", displays: "70", backlit: true },
+  { label: "NEAR TOLNAKA, GONDAL ROAD RAJKOT — 30×15", address: "NEAR TOLNAKA, GONDAL ROAD, RAJKOT", widthFt: "30", heightFt: "15", backlit: false, isKiosk: false },
+  { label: "NR. HANUMAN CHABUTRA, RIBDA – RAVKI GIDC — 20×10 Non Lit", address: "NR. HANUMAN CHABUTRA, RIBDA – RAVKI GIDC", widthFt: "20", heightFt: "10", backlit: false, isKiosk: false },
+];
+
+const TNC_ITEMS = [
+  "All sites are subject to availability and renewal at the time of confirmation.",
+  "Email confirmation or a Purchase Order is mandatory to commence the campaign.",
+  "Flex printing charges (FF / BB / BL) will be additional.",
+  "Mounting charges of ₹5 per sq. ft. for hoardings and ₹250 per frame for kiosks will be additional.",
+  "Payment: 100% advance.",
+  "GST at 18% will be charged as per applicable government rules and regulations.",
+  "All disputes shall be subject to Rajkot jurisdiction only.",
+  "Minaal Publicity shall not be responsible for any damage to or loss of flex after mounting at the site.",
+  "No cancellations will be accepted during the contract period.",
+  "Minaal Publicity shall not be responsible for any damage arising from electrical issues attributable to PGVCL or natural calamities.",
+];
+
+// ── Hoarding text parser ─────────────────────────────────────────
+// Uses a consume-and-remove strategy: labeled patterns are stripped
+// out of the working copy of each shape, and only what's left over
+// falls through to the address field.  This handles both separate
+// text boxes AND fully-concatenated single strings like:
+//   "WPHD01 : 150ft Ring Road Size : 10x20 illumination : LED Back Light Rate: 25,000"
+
+function parseHoardingShapes(texts) {
+  // ── Patterns ────────────────────────────────────────────────────
+
+  const SIZE_INLINE = /\b(\d{1,3})\s*[xX×]\s*(\d{1,3})\b/i;
+
+  const BACKLIT_ON =
+    /\b(?:backlit|back[\s-]?li(?:t|ght(?:ing)?)|backlight|illuminat(?:ed|ion)?|led(?:[\s-]back[\s-]?light)?|led\s*board?|neon|flood[\s-]?lit|glow|night(?:[\s-](?:shoot|view|vis(?:ibility)?))?)\b/i;
+  const BACKLIT_OFF =
+    /\b(?:non[\s-]?(?:lit|light|backlit|back[\s-]?light|illuminat(?:ed)?)|without[\s-]?(?:back[\s-]?)?light|no[\s-]?(?:back[\s-]?)?light|no[\s-]?illumination|non[\s-]?illuminat(?:ed|ion)?)\b/i;
+
+  // Rate number only — comma-grouped or 4+ digits; K-notation handled separately
+  const RATE_N =
+    /(?:₹|Rs\.?\s*|INR\s*)?(\d{1,3}(?:,\d{3})+|\d{4,})(?:\s*\/?\s*-?)?(?:\s*(?:per\s*)?(?:month|mo|p\.?m\.?))?\b/i;
+  const RATE_K =
+    /(?:₹|Rs\.?\s*)?(\d+(?:\.\d+)?)\s*[Kk]\b(?:\s*\/?\s*(?:month|mo|pm))?/;
+
+  const KIOSK_KW = /\b(?:kiosk|bus[\s-]?shelter|bus[\s-]?stop|unipole)\b/i;
+  const POLES_ONLY = /^(\d+)\s*(?:poles?|unipoles?)$/i;
+  const DISPLAYS_ONLY = /^(\d+)\s*(?:displays?|faces?|sides?)$/i;
+
+  const DESC_HEADER =
+    /^(?:night[\s/]+(?:shoot|view)|(?:led[\s-])?back[\s-]?light[\s-]view|backlit[\s-]view|non[\s-]?light[\s-]view|day[\s/&]+night(?:[\s/]+view)?|day[\s/]+view|night[\s/]+view)(?:\s*[/|].*)?\s*$/i;
+
+  // ── State ────────────────────────────────────────────────────────
+  let widthFt = null,
+    heightFt = null;
+  let isKiosk = false,
+    poles = null,
+    displays = null;
+  let rate = null;
+  let backlitState = null;
+  const addressParts = [];
+
+  for (const raw of texts) {
+    const orig = (raw || "").trim();
+    if (!orig) continue;
+
+    // Kiosk / poles / displays (whole-shape checks first)
+    if (KIOSK_KW.test(orig)) isKiosk = true;
+    if (!poles) {
+      const pm = orig.match(POLES_ONLY);
+      if (pm) {
+        poles = pm[1];
+        isKiosk = true;
+        continue;
+      }
+    }
+    if (!displays) {
+      const dm = orig.match(DISPLAYS_ONLY);
+      if (dm) {
+        displays = dm[1];
+        isKiosk = true;
+        continue;
+      }
+    }
+
+    // Descriptor header with no location value → skip entirely
+    if (DESC_HEADER.test(orig)) {
+      // Still detect backlit from it before skipping
+      if (BACKLIT_OFF.test(orig)) backlitState = false;
+      else if (BACKLIT_ON.test(orig) && backlitState !== false)
+        backlitState = true;
+      continue;
+    }
+
+    // ── Detect backlit from the ORIGINAL text (before any stripping) ──
+    if (BACKLIT_OFF.test(orig)) backlitState = false;
+    else if (BACKLIT_ON.test(orig) && backlitState !== false)
+      backlitState = true;
+
+    // ── Consume labeled patterns, leaving address text behind ──────
+    let work = orig;
+
+    // "Rate: 25,000" / "Rate : 25000" → extract value, remove label+value
+    work = work.replace(
+      /(?:rate|tariff)\s*[:=]\s*((?:₹|Rs\.?\s*)?[\d,]+(?:\s*\/?\s*-?)?)/gi,
+      (_, val) => {
+        if (!rate) {
+          const n = parseInt(val.replace(/[^\d]/g, ""));
+          if (n >= 1000) rate = val.replace(/\/-?$/, "").trim();
+        }
+        return " ";
+      },
+    );
+
+    // "Size : 10x20 [ft]" → extract dimensions, remove label+value
+    work = work.replace(
+      /size\s*[:=]\s*(\d{1,3})\s*[xX×]\s*(\d{1,3})(?:\s*(?:sq\.?\s*)?(?:ft|feet|'))?/gi,
+      (_, w, h) => {
+        if (!widthFt) {
+          widthFt = w;
+          heightFt = h;
+        }
+        return " ";
+      },
+    );
+
+    // "illumination : <value>" → remove; stop before 4-digit numbers or comma-thousands
+    // so "illumination : LED Back Light 25000" keeps "25000" for rate detection
+    work = work.replace(
+      /illumination\s*[:=]\s*(?:(?!\d{4,}|(?:\d{1,3},\d{3}))[\s\S])+/gi,
+      " ",
+    );
+
+    // ── Inline fallbacks on what's left ────────────────────────────
+
+    // Size not yet found — scan remaining work
+    if (!widthFt) {
+      const sm = work.match(SIZE_INLINE);
+      if (sm) {
+        widthFt = sm[1];
+        heightFt = sm[2];
+      }
+    }
+
+    // Rate not yet found — extract JUST the matched number, remove it from work
+    if (!rate) {
+      const rk = work.match(RATE_K);
+      if (rk) {
+        const n = Math.round(parseFloat(rk[1]) * 1000);
+        if (n >= 1000) {
+          rate = `₹${n.toLocaleString("en-IN")}`;
+          work = work.replace(rk[0], " ");
+        }
+      } else {
+        const rm = work.match(RATE_N);
+        if (rm) {
+          const n = parseInt(rm[1].replace(/,/g, ""));
+          if (n >= 1000) {
+            rate = rm[0].replace(/\/-?$/, "").trim();
+            work = work.replace(rm[0], " ");
+          }
+        }
+      }
+    }
+
+    // ── Whatever remains goes to address ───────────────────────────
+    const remaining = work.replace(/\s+/g, " ").trim();
+    if (remaining) addressParts.push(remaining);
+  }
+
+  return {
+    widthFt,
+    heightFt,
+    isKiosk,
+    poles,
+    displays,
+    rate,
+    backlit: backlitState !== null ? backlitState : true,
+    address: addressParts.join("\n").trim(),
+  };
+}
+
+// ── Utilities ───────────────────────────────────────────────────
+
+function fmtRate(raw) {
+  if (!raw) return raw;
+  const digits = raw.toString().replace(/[^\d]/g, "");
+  if (!digits) return raw;
+  const n = Number(digits);
+  if (!Number.isFinite(n) || n < 100) return raw;
+  return "₹" + n.toLocaleString("en-IN");
+}
+
+function sizeStr(s) {
+  let base;
+  if (s.isKiosk) {
+    const p = s.poles ? `${s.poles} Poles` : "";
+    const d = s.displays ? `${s.displays} Displays` : "";
+    base = [p, d].filter(Boolean).join(" × ") || "";
+  } else if (s.widthFt && s.heightFt) {
+    base = `${s.widthFt} ft × ${s.heightFt} ft`;
+  } else {
+    base = s.size || "";
+  }
+  if (s.backlit !== false && base) return `${base} [BACKLIT]`;
+  return base;
+}
+
+
+async function readPhoto(file) {
+  if (!file || !file.type.startsWith("image/"))
+    throw new Error("Choose a valid image.");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error("Could not decode."));
+      i.src = url;
+    });
+    const scale = Math.min(
+      1,
+      2000 / Math.max(img.naturalWidth, img.naturalHeight),
+    );
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return {
+      photo: c.toDataURL("image/jpeg", 0.9),
+      photoX: 50,
+      photoY: 50,
+      photoScale: 1,
+    };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function fetchAsDataUrl(url) {
+  const r = await fetch(url);
+  const b = await r.blob();
+  return new Promise((res) => {
+    const fr = new FileReader();
+    fr.onloadend = () => res(fr.result);
+    fr.readAsDataURL(b);
+  });
+}
+
+function dlBlob(blob, name) {
+  const u = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = u;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 5000);
+}
+
+function safeName(s) {
+  return (
+    (s || "Minaal Proposal").replace(/[^a-zA-Z0-9 _-]/g, "").trim() ||
+    "Minaal Proposal"
+  );
+}
+
+async function loadImage(src) {
+  return new Promise((res, rej) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = rej;
+    i.src = src;
+  });
+}
+
+async function renderPhotoToCanvas(
+  photo,
+  photoX,
+  photoY,
+  photoScale,
+  outW,
+  outH,
+) {
+  const img = await loadImage(photo);
+  const zoom = photoScale ?? 1,
+    px = (photoX ?? 50) / 100,
+    py = (photoY ?? 50) / 100;
+  const baseScale = Math.max(outW / img.naturalWidth, outH / img.naturalHeight);
+  const finalScale = baseScale * zoom;
+  const scaledW = img.naturalWidth * finalScale,
+    scaledH = img.naturalHeight * finalScale;
+  const srcX = (scaledW - outW) * px,
+    srcY = (scaledH - outH) * py;
+  const c = document.createElement("canvas");
+  c.width = outW;
+  c.height = outH;
+  c.getContext("2d").drawImage(img, -srcX, -srcY, scaledW, scaledH);
+  return c.toDataURL("image/jpeg", 0.93);
+}
+
+// ── Slide preview ───────────────────────────────────────────────
+
+const SlidePreview = ({ slide, proposal }) => {
+  const photoStyle = slide.photo
+    ? {
+        objectFit: slide.fit || "cover",
+        objectPosition: `${slide.photoX ?? 50}% ${slide.photoY ?? 50}%`,
+        transform:
+          (slide.photoScale ?? 1) > 1 ? `scale(${slide.photoScale})` : "none",
+        transformOrigin: `${slide.photoX ?? 50}% ${slide.photoY ?? 50}%`,
+        width: "100%",
+        height: "100%",
+      }
+    : {};
+
+  const InfoBox = ({ cls, label, value }) => (
+    <div className={`ppt-preview__info ${cls}`}>
+      <div className="ppt-preview__label">{label}</div>
+      <div className="ppt-preview__value">{value || "—"}</div>
+    </div>
+  );
+
+  if (slide.type === "cover")
+    return (
+      <div className="ppt-preview">
+        <img
+          className="ppt-preview__bg"
+          src="/studio/slide-template-alt.png"
+          alt=""
+          draggable={false}
+        />
+        <div className="ppt-cover-eyebrow">Media Proposal</div>
+        <div className="ppt-cover-title">{slide.title || proposal}</div>
+        <div className="ppt-cover-divider" />
+        <div className="ppt-cover-prepfor">Prepared for</div>
+        <div className="ppt-cover-client">
+          {slide.clientName || (
+            <span style={{ opacity: 0.35 }}>Client name</span>
+          )}
+        </div>
+        <a
+          href="https://www.minaal.co.in"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ppt-cover-website"
+        >
+          www.minaal.co.in
+        </a>
+      </div>
+    );
+
+  if (slide.type === "tnc")
+    return (
+      <div className="ppt-preview">
+        <img
+          className="ppt-preview__bg"
+          src="/studio/slide-template-alt.png"
+          alt=""
+          draggable={false}
+        />
+        <div className="ppt-tnc-title">Terms &amp; Conditions</div>
+        <ol className="ppt-tnc-list">
+          {(slide.terms || "")
+            .split("\n")
+            .filter((t) => t.trim())
+            .map((item, i) => (
+              <li key={i}>{item.trim()}</li>
+            ))}
+        </ol>
+      </div>
+    );
+
+  if (slide.type === "thankyou")
+    return (
+      <div className="ppt-preview">
+        <img
+          className="ppt-preview__bg"
+          src="/studio/slide-template-alt.png"
+          alt=""
+          draggable={false}
+        />
+        <div className="ppt-ty-title">Thank You</div>
+        <div className="ppt-ty-tagline">Let's accelerate your brand.</div>
+        <div className="ppt-ty-divider" />
+        <div className="ppt-ty-contacts">
+          <div className="ppt-ty-row">
+            <span className="ppt-ty-icon">
+              <MdPhone />
+            </span>
+            <span className="ppt-ty-text">98250 76797</span>
+          </div>
+          <div className="ppt-ty-row">
+            <span className="ppt-ty-icon">
+              <MdEmail />
+            </span>
+            <a
+              href="mailto:info@minaal.co.in"
+              className="ppt-ty-text ppt-ty-link"
+            >
+              info@minaal.co.in
+            </a>
+          </div>
+          <div className="ppt-ty-row">
+            <span className="ppt-ty-icon">
+              <MdLanguage />
+            </span>
+            <a
+              href="https://www.minaal.co.in"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ppt-ty-text ppt-ty-link"
+            >
+              www.minaal.co.in
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+
+  const sz = sizeStr(slide);
+  return (
+    <div className="ppt-preview">
+      <img
+        className="ppt-preview__bg"
+        src="/studio/slide-template.png"
+        alt=""
+        draggable={false}
+      />
+      <div className="ppt-preview__title">{slide.title}</div>
+      <div className="ppt-preview__photo">
+        {slide.photo ? (
+          <img src={slide.photo} alt="" style={photoStyle} />
+        ) : (
+          <span className="ppt-preview__empty">Add a hoarding photo</span>
+        )}
+      </div>
+      <InfoBox
+        cls="ppt-preview__info--addr"
+        label="Location / Landmark"
+        value={slide.address || ""}
+      />
+      <InfoBox
+        cls="ppt-preview__info--size"
+        label={slide.isKiosk ? "Kiosk Size" : "Hoarding Size"}
+        value={sz}
+      />
+      <InfoBox cls="ppt-preview__info--rate" label="Rate" value={slide.rate} />
+      {slide.specialRate ? (
+        <div className="ppt-preview__rate-box">
+          <div className="ppt-preview__label">Special Rate</div>
+          <div className="ppt-preview__value">{slide.specialRate}</div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+// ── Photo arranger ──────────────────────────────────────────────
+
+const PhotoArranger = ({ slide, slideIdx, onUpdate }) => {
+  const boxRef = useRef(null);
+  const dragState = useRef({ active: false });
+  const moveRef = useRef(null);
+  const upRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      document.removeEventListener("mousemove", moveRef.current);
+      document.removeEventListener("mouseup", upRef.current);
+    },
+    [],
+  );
+
+  const startDrag = (e) => {
+    e.preventDefault();
+    dragState.current.active = true;
+    const rect = boxRef.current?.getBoundingClientRect() ?? {
+      width: 200,
+      height: 150,
+    };
+    moveRef.current = (ev) => {
+      if (!dragState.current.active) return;
+      onUpdate((prev) =>
+        prev.map((s, i) => {
+          if (i !== slideIdx) return s;
+          const zoom = s.photoScale ?? 1,
+            sens = 1 / zoom;
+          return {
+            ...s,
+            photoX: Math.max(
+              0,
+              Math.min(
+                100,
+                (s.photoX ?? 50) - (ev.movementX / rect.width) * 100 * sens,
+              ),
+            ),
+            photoY: Math.max(
+              0,
+              Math.min(
+                100,
+                (s.photoY ?? 50) - (ev.movementY / rect.height) * 100 * sens,
+              ),
+            ),
+          };
+        }),
+      );
+    };
+    upRef.current = () => {
+      dragState.current.active = false;
+      document.removeEventListener("mousemove", moveRef.current);
+      document.removeEventListener("mouseup", upRef.current);
+    };
+    document.addEventListener("mousemove", moveRef.current);
+    document.addEventListener("mouseup", upRef.current);
+  };
+
+  const zoom = slide.photoScale ?? 1,
+    px = slide.photoX ?? 50,
+    py = slide.photoY ?? 50;
+  return (
+    <div className="ppt-arranger">
+      <div className="ppt-arranger__label">
+        <span>Photo position</span>
+        <button
+          className="ppt-arranger__reset"
+          onClick={() =>
+            onUpdate((prev) =>
+              prev.map((s, i) =>
+                i === slideIdx
+                  ? { ...s, photoX: 50, photoY: 50, photoScale: 1 }
+                  : s,
+              ),
+            )
+          }
+        >
+          Reset
+        </button>
+      </div>
+      <div ref={boxRef} className="ppt-arranger__box" onMouseDown={startDrag}>
+        <img
+          src={slide.photo}
+          alt=""
+          style={{
+            objectFit: "cover",
+            objectPosition: `${px}% ${py}%`,
+            transform: zoom > 1 ? `scale(${zoom})` : "none",
+            transformOrigin: `${px}% ${py}%`,
+            width: "100%",
+            height: "100%",
+            pointerEvents: "none",
+            userSelect: "none",
+          }}
+        />
+        <div
+          className="ppt-arranger__crosshair"
+          style={{ left: `${px}%`, top: `${py}%` }}
+        />
+      </div>
+      <div className="ppt-arranger__zoom">
+        <span>Zoom</span>
+        <input
+          type="range"
+          min="1"
+          max="3"
+          step="0.05"
+          value={zoom}
+          onChange={(e) =>
+            onUpdate((prev) =>
+              prev.map((s, i) =>
+                i === slideIdx
+                  ? { ...s, photoScale: parseFloat(e.target.value) }
+                  : s,
+              ),
+            )
+          }
+        />
+        <span className="ppt-arranger__zoom-val">{zoom.toFixed(1)}×</span>
+      </div>
+    </div>
+  );
+};
+
+// ── Content tab (module-level to prevent remount on parent re-render) ──
+
+const ContentTab = ({
+  slide,
+  slideIdx,
+  updateSlide,
+  setSlides,
+  proposal,
+  photoRef,
+  dropZoneDragging,
+  setDropZoneDragging,
+  applyPhoto,
+}) => {
+  const upd = (patch) => updateSlide(slideIdx, patch);
+  const [addrSuggestions, setAddrSuggestions] = useState([]);
+
+  const filterAddr = (val) => {
+    if (!val || !val.trim()) { setAddrSuggestions([]); return; }
+    const words = val.trim().toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+    if (!words.length) { setAddrSuggestions([]); return; }
+    const matches = SITE_LIST.filter((site) =>
+      words.some((w) => site.label.toLowerCase().includes(w)),
+    );
+    setAddrSuggestions(matches.slice(0, 6));
+  };
+
+  const selectSite = (site) => {
+    const patch = { address: site.address, backlit: site.backlit };
+    if (site.isKiosk) {
+      patch.isKiosk = true;
+      patch.poles = site.poles || "";
+      patch.displays = site.displays || "";
+      patch.widthFt = "";
+      patch.heightFt = "";
+    } else {
+      patch.isKiosk = false;
+      patch.widthFt = site.widthFt || "";
+      patch.heightFt = site.heightFt || "";
+      patch.poles = "";
+      patch.displays = "";
+    }
+    upd(patch);
+    setAddrSuggestions([]);
+  };
+
+  if (slide.type === "thankyou")
+    return (
+      <div className="ppt-tab-content">
+        <p className="ppt-no-photo-note">
+          Fixed thank-you slide — contact details are set automatically.
+        </p>
+      </div>
+    );
+
+  if (slide.type === "tnc")
+    return (
+      <div className="ppt-tab-content">
+        <div className="st-field">
+          <label className="st-field__label">Terms — one per line</label>
+          <textarea
+            className="st-field__textarea"
+            style={{ minHeight: 300, fontSize: "0.8125rem", lineHeight: 1.6 }}
+            value={slide.terms || ""}
+            onChange={(e) => upd({ terms: e.target.value })}
+          />
+        </div>
+      </div>
+    );
+
+  if (slide.type === "cover")
+    return (
+      <div className="ppt-tab-content">
+        <div className="st-field">
+          <label className="st-field__label">Slide title</label>
+          <input
+            className="st-field__input"
+            placeholder={proposal}
+            value={slide.title || ""}
+            onChange={(e) => upd({ title: e.target.value })}
+          />
+        </div>
+        <div className="st-field">
+          <label className="st-field__label">Client name</label>
+          <input
+            className="st-field__input"
+            placeholder="Your Client"
+            value={slide.clientName || ""}
+            onChange={(e) => upd({ clientName: e.target.value })}
+          />
+        </div>
+        <p className="ppt-editor__tip">
+          Photos stay on your device. Save a draft to continue later.
+        </p>
+      </div>
+    );
+
+  return (
+    <div className="ppt-tab-content">
+      <div className="st-field">
+        <label className="st-field__label">Slide title</label>
+        <input
+          className="st-field__input"
+          placeholder="Accelerate Your Brand!"
+          value={slide.title || ""}
+          onChange={(e) => upd({ title: e.target.value })}
+        />
+      </div>
+      <div className="st-field ppt-addr-wrap">
+        <label className="st-field__label">Location address</label>
+        <textarea
+          className="st-field__textarea"
+          placeholder="Dr. Yagnik Road, Rajkot"
+          value={slide.address || ""}
+          onChange={(e) => { upd({ address: e.target.value }); filterAddr(e.target.value); }}
+          onFocus={() => filterAddr(slide.address || "")}
+          onBlur={() => setTimeout(() => setAddrSuggestions([]), 150)}
+          style={{ minHeight: 70 }}
+        />
+        {addrSuggestions.length > 0 && (
+          <div className="ppt-addr-suggestions">
+            {addrSuggestions.map((site, i) => (
+              <button
+                key={i}
+                className="ppt-addr-suggestion"
+                onMouseDown={(e) => { e.preventDefault(); selectSite(site); }}
+              >
+                <span>{site.label}</span>
+                {site.isKiosk && <span className="ppt-addr-suggestion__tag">Kiosk</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="ppt-toggle-row">
+        <span>Backlit</span>
+        <label className="ppt-toggle">
+          <input
+            type="checkbox"
+            checked={slide.backlit !== false}
+            onChange={(e) => upd({ backlit: e.target.checked })}
+          />
+          <span className="ppt-toggle__track" />
+        </label>
+      </div>
+      <div className="ppt-toggle-row">
+        <span>Kiosk</span>
+        <label className="ppt-toggle">
+          <input
+            type="checkbox"
+            checked={!!slide.isKiosk}
+            onChange={(e) => upd({ isKiosk: e.target.checked })}
+          />
+          <span className="ppt-toggle__track" />
+        </label>
+      </div>
+      {slide.isKiosk ? (
+        <div className="st-field-row">
+          <div className="st-field">
+            <label className="st-field__label">Poles</label>
+            <input
+              className="st-field__input"
+              type="number"
+              placeholder="3"
+              value={slide.poles || ""}
+              onChange={(e) => upd({ poles: e.target.value })}
+            />
+          </div>
+          <div className="st-field">
+            <label className="st-field__label">Displays</label>
+            <input
+              className="st-field__input"
+              type="number"
+              placeholder="4"
+              value={slide.displays || ""}
+              onChange={(e) => upd({ displays: e.target.value })}
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="st-field-row">
+          <div className="st-field">
+            <label className="st-field__label">Width (ft)</label>
+            <input
+              className="st-field__input"
+              type="number"
+              placeholder="20"
+              value={slide.widthFt || ""}
+              onChange={(e) => upd({ widthFt: e.target.value })}
+            />
+          </div>
+          <div className="st-field">
+            <label className="st-field__label">Height (ft)</label>
+            <input
+              className="st-field__input"
+              type="number"
+              placeholder="10"
+              value={slide.heightFt || ""}
+              onChange={(e) => upd({ heightFt: e.target.value })}
+            />
+          </div>
+        </div>
+      )}
+      <div className="st-field-row">
+        <div className="st-field">
+          <label className="st-field__label">Monthly rate</label>
+          <input
+            className="st-field__input"
+            placeholder="₹25,000"
+            value={slide.rate || ""}
+            onChange={(e) => upd({ rate: e.target.value })}
+            onBlur={(e) => {
+              const f = fmtRate(e.target.value);
+              if (f !== e.target.value) upd({ rate: f });
+            }}
+          />
+        </div>
+        <div className="st-field">
+          <label className="st-field__label">Special rate</label>
+          <input
+            className="st-field__input"
+            placeholder="₹20,000"
+            value={slide.specialRate || ""}
+            onChange={(e) => upd({ specialRate: e.target.value })}
+            onBlur={(e) => {
+              const f = fmtRate(e.target.value);
+              if (f !== e.target.value) upd({ specialRate: f });
+            }}
+          />
+        </div>
+      </div>
+      <div className="st-field">
+        <label className="st-field__label">Photo</label>
+        {slide.photo ? (
+          <div className="ppt-photo-section">
+            <div className="ppt-photo-row">
+              <div className="ppt-photo-preview">
+                <img src={slide.photo} alt="" />
+              </div>
+              <div className="ppt-photo-btns">
+                <button
+                  className="ppt-replace-btn"
+                  onClick={() => photoRef.current?.click()}
+                >
+                  ↺ Replace
+                </button>
+                <button
+                  className="ppt-remove-btn"
+                  onClick={() => upd({ photo: "" })}
+                >
+                  🗑 Remove
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={`ppt-drop${dropZoneDragging ? " ppt-drop--over" : ""}`}
+            role="button"
+            tabIndex={0}
+            onClick={() => photoRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                photoRef.current?.click();
+              }
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDropZoneDragging(true);
+            }}
+            onDragLeave={() => setDropZoneDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDropZoneDragging(false);
+              applyPhoto(e.dataTransfer.files[0]);
+            }}
+          >
+            <div className="ppt-drop__icon">↑</div>
+            <strong>Choose photo or drop here</strong>
+            <small>JPG, PNG or WebP</small>
+          </div>
+        )}
+      </div>
+
+      <div className="st-field">
+        <label className="st-field__label">Image fit</label>
+        <div className="ppt-seg">
+          <button
+            className={`ppt-seg__btn${(slide.fit || "cover") === "contain" ? " ppt-seg__btn--active" : ""}`}
+            onClick={() => upd({ fit: "contain" })}
+          >
+            Fit
+          </button>
+          <button
+            className={`ppt-seg__btn${(slide.fit || "cover") === "cover" ? " ppt-seg__btn--active" : ""}`}
+            onClick={() => upd({ fit: "cover" })}
+          >
+            Fill
+          </button>
+        </div>
+        <p className="ppt-fit-hint">
+          {(slide.fit || "cover") === "contain"
+            ? "Fit shows the entire photo without cropping."
+            : "Fill crops the photo to fill the frame."}
+        </p>
+      </div>
+
+      {slide.photo && (
+        <PhotoArranger slide={slide} slideIdx={slideIdx} onUpdate={setSlides} />
+      )}
+
+      <p className="ppt-editor__tip">
+        Photos stay on your device. Save a draft to continue later.
+      </p>
+    </div>
+  );
+};
+
+// ── Main component ───────────────────────────────────────────────
+
+const PPTGenerator = () => {
+  const setNavSlot = useNavActions();
+
+  const [slides, setSlides] = useState(() => [
+    newCoverSlide(),
+    newRegularSlide(),
+    newTnCSlide(),
+    newThankyouSlide(),
+  ]);
+  const [selectedIdx, setSelectedIdx] = useState(1);
+  const [proposal, setProposal] = useState("Outdoor Advertising Proposal");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState("");
+  const [dropZoneDragging, setDropZoneDragging] = useState(false);
+  const [dragOverIdx, setDragOverIdx] = useState(-1);
+  const [openMenuIdx, setOpenMenuIdx] = useState(-1);
+  const [zoom, setZoom] = useState(100);
+  const dragSrcIdx = useRef(-1);
+
+  const photoRef = useRef(null);
+  const bulkRef = useRef(null);
+  const draftRef = useRef(null);
+  const excelRef = useRef(null);
+  const exportRef = useRef(null);
+  const saveRef = useRef(null);
+  const importRef = useRef(null);
+
+  const slide = slides[selectedIdx] ?? slides[0];
+
+  // Keep refs current each render
+  exportRef.current = () => exportPPTX();
+  saveRef.current = () => saveDraft();
+
+  // Lock parent scroll
+  useEffect(() => {
+    const main = document.querySelector(".st-main");
+    if (!main) return;
+    const prev = main.style.overflow;
+    main.style.overflow = "hidden";
+    return () => {
+      main.style.overflow = prev;
+    };
+  }, []);
+
+  // Inject action buttons into topnav
+  useEffect(() => {
+    if (!setNavSlot) return;
+    setNavSlot(
+      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        <button
+          className="st-btn st-btn--outline"
+          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
+          onClick={() => draftRef.current?.click()}
+        >
+          Open saved
+        </button>
+        <button
+          className="st-btn st-btn--outline"
+          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
+          onClick={() => saveRef.current?.()}
+        >
+          Save
+        </button>
+        <button
+          className="st-btn st-btn--outline"
+          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
+          disabled={busy}
+          onClick={() => importRef.current?.click()}
+        >
+          Open PPT
+        </button>
+        <button
+          className="st-btn st-btn--gold"
+          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
+          disabled={busy}
+          onClick={() => exportRef.current?.()}
+        >
+          {busy ? (
+            <span
+              style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
+            >
+              <span className="st-spinner" style={{ width: 13, height: 13 }} />
+              Preparing…
+            </span>
+          ) : (
+            "Download PPT"
+          )}
+        </button>
+      </div>,
+    );
+    return () => setNavSlot(null);
+  }, [busy, setNavSlot]);
+
+  // Close three-dot menu on outside click
+  useEffect(() => {
+    if (openMenuIdx === -1) return;
+    const handler = () => setOpenMenuIdx(-1);
+    document.addEventListener("click", handler);
+    return () => document.removeEventListener("click", handler);
+  }, [openMenuIdx]);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 4000);
+  }, []);
+
+  const updateSlide = useCallback(
+    (idx, patch) =>
+      setSlides((prev) =>
+        prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)),
+      ),
+    [],
+  );
+
+  // ── Slide management ────────────────────────────────────────
+
+  const addSlide = () => {
+    const s = newRegularSlide();
+    setSlides((prev) => {
+      const tyIdx = prev.findIndex(
+        (x) => x.type === "tnc" || x.type === "thankyou",
+      );
+      const next = [...prev];
+      const at = tyIdx === -1 ? prev.length : tyIdx;
+      next.splice(at, 0, s);
+      setSelectedIdx(at);
+      return next;
+    });
+  };
+
+  const deleteSlide = (idx) => {
+    if (slides.length <= 1) return;
+    setSlides((prev) => prev.filter((_, i) => i !== idx));
+    setSelectedIdx((prev) => Math.min(prev, slides.length - 2));
+  };
+
+  const duplicateSlide = (idx) => {
+    const src = slides[idx];
+    const copy = {
+      ...src,
+      id: Date.now() + Math.random(),
+      ...(src.name && { name: src.name + " (copy)" }),
+    };
+    setSlides((prev) => {
+      const next = [...prev];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+    setSelectedIdx(idx + 1);
+  };
+
+  const handleDragStart = (idx) => {
+    dragSrcIdx.current = idx;
+  };
+  const handleDragOver = (idx) => {
+    if (dragSrcIdx.current !== idx) setDragOverIdx(idx);
+  };
+  const handleDragLeave = () => setDragOverIdx(-1);
+  const handleDrop = (target) => {
+    setDragOverIdx(-1);
+    const src = dragSrcIdx.current;
+    dragSrcIdx.current = -1;
+    if (src < 0 || src === target) return;
+    setSlides((prev) => {
+      const next = [...prev];
+      const [m] = next.splice(src, 1);
+      next.splice(target, 0, m);
+      return next;
+    });
+    setSelectedIdx(target);
+  };
+
+  // ── Photo ───────────────────────────────────────────────────
+
+  const applyPhoto = async (file) => {
+    if (!file) return;
+    try {
+      updateSlide(selectedIdx, await readPhoto(file));
+      showToast("Photo added.");
+    } catch (e) {
+      showToast(e.message);
+    }
+  };
+
+  const bulkUpload = async (files) => {
+    const results = [];
+    for (const f of [...files]) {
+      try {
+        results.push({ ...newRegularSlide(), ...(await readPhoto(f)) });
+      } catch {}
+    }
+    if (!results.length) return;
+    setSlides((prev) => {
+      const tyIdx = prev.findIndex(
+        (s) => s.type === "tnc" || s.type === "thankyou",
+      );
+      const next = [...prev];
+      const at = tyIdx === -1 ? prev.length : tyIdx;
+      next.splice(at, 0, ...results);
+      setSelectedIdx(at);
+      return next;
+    });
+    showToast(`${results.length} photo(s) imported.`);
+  };
+
+  // ── Draft ───────────────────────────────────────────────────
+
+  const saveDraft = () => {
+    dlBlob(
+      new Blob([JSON.stringify({ version: 2, proposal, slides })], {
+        type: "application/json",
+      }),
+      safeName(proposal) + ".json",
+    );
+    showToast("Draft saved.");
+  };
+
+  const openDraft = async (file) => {
+    if (!file) return;
+    try {
+      const d = JSON.parse(await file.text());
+      if (!Array.isArray(d.slides) || !d.slides.length)
+        throw new Error("Invalid draft.");
+      setSlides(d.slides);
+      setProposal(d.proposal || "Outdoor Advertising Proposal");
+      setSelectedIdx(0);
+      showToast("Draft opened.");
+    } catch (e) {
+      showToast("Could not open draft: " + e.message);
+    }
+  };
+
+  // ── Excel import ────────────────────────────────────────────
+
+  const importExcel = async (file) => {
+    if (!file) return;
+    try {
+      const { read, utils } = await import("xlsx");
+      const buf = await file.arrayBuffer();
+      const wb = read(buf, { type: "array" });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = utils.sheet_to_json(ws, { header: 1, defval: "" });
+      if (!rows.length) {
+        showToast("No data in Excel file.");
+        return;
+      }
+
+      // Normalize: lowercase + strip non-alphanumeric for fuzzy column matching
+      const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+      const firstNorm = rows[0].map(norm);
+      const hasHeader = firstNorm.some((c) =>
+        ["address", "location", "size", "rate", "landmark"].some(
+          (k) => c === k || c.includes(k),
+        ),
+      );
+      const dataRows = hasHeader ? rows.slice(1) : rows;
+
+      // Column lookup using normalized partial match
+      const col = (row, ...keys) => {
+        for (const k of keys) {
+          const kn = norm(k);
+          const i = firstNorm.findIndex((h) => h === kn || h.includes(kn));
+          if (i >= 0 && row[i]) return String(row[i]);
+        }
+        return "";
+      };
+
+      // Parse "20x10" → widthFt/heightFt; "25 Poles / 50 Displays" → kiosk fields
+      const parseSize = (raw) => {
+        const dim = raw.match(/(\d+)\s*[xX×]\s*(\d+)/);
+        if (dim) return { widthFt: dim[1], heightFt: dim[2], isKiosk: false };
+        const poles = (raw.match(/(\d+)\s*poles?/i) || [])[1] || "";
+        const displays = (raw.match(/(\d+)\s*displays?/i) || [])[1] || "";
+        if (poles || displays)
+          return { isKiosk: true, poles, displays, widthFt: "", heightFt: "" };
+        return {};
+      };
+
+      const imported = dataRows
+        .map((row) => {
+          const address =
+            col(row, "address", "location", "landmark") || String(row[0] || "");
+          const sizeRaw =
+            col(row, "size", "dimension") || String(row[1] || "");
+          return {
+            ...newRegularSlide(),
+            ...parseSize(sizeRaw),
+            address,
+            size: sizeRaw,
+            rate: fmtRate(col(row, "rate", "price") || String(row[2] || "")),
+            specialRate: fmtRate(
+              col(row, "special rate", "special", "offer") ||
+                String(row[3] || ""),
+            ),
+          };
+        })
+        .filter((s) => s.address || s.size || s.rate);
+      if (!imported.length) {
+        showToast("No slide data found.");
+        return;
+      }
+      setSlides((prev) => {
+        const withoutRegular = prev.filter((s) => s.type !== "regular");
+        const tyExists = withoutRegular.some((s) => s.type === "thankyou");
+        const tncExists = withoutRegular.some((s) => s.type === "tnc");
+        const base = withoutRegular.filter(
+          (s) => s.type !== "thankyou" && s.type !== "tnc",
+        );
+        return [
+          ...base,
+          ...imported,
+          ...(tncExists ? [newTnCSlide()] : []),
+          ...(tyExists ? [newThankyouSlide()] : []),
+        ];
+      });
+      setSelectedIdx(1);
+      showToast(`${imported.length} slides imported from Excel.`);
+    } catch (e) {
+      showToast("Excel import failed: " + e.message);
+    }
+  };
+
+  // ── Sample Excel download ────────────────────────────────────
+
+  const downloadSampleExcel = async () => {
+    try {
+      const { utils, writeFile } = await import("xlsx");
+      const rows = [
+        ["Address / Location", "Size (W×H ft)", "Rate", "Special Rate"],
+        ...SITE_LIST.map((site) => [
+          site.address,
+          site.isKiosk
+            ? `${site.poles} Poles / ${site.displays} Displays`
+            : `${site.widthFt}x${site.heightFt}`,
+          "",
+          "",
+        ]),
+      ];
+      const ws = utils.aoa_to_sheet(rows);
+      ws["!cols"] = [{ wch: 48 }, { wch: 22 }, { wch: 14 }, { wch: 14 }];
+      const wb = utils.book_new();
+      utils.book_append_sheet(wb, ws, "Sites");
+      writeFile(wb, "minaal-sample-import.xlsx");
+    } catch (e) {
+      showToast("Could not generate sample: " + e.message);
+    }
+  };
+
+  // ── PPTX import ─────────────────────────────────────────────
+
+  const importPPTX = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const { default: JSZip } = await import("jszip");
+      const zip = await JSZip.loadAsync(file);
+
+      const W_EMU = 12192000;
+      const H_EMU = 6858000;
+      const aNS = "http://schemas.openxmlformats.org/drawingml/2006/main";
+      const pNS = "http://schemas.openxmlformats.org/presentationml/2006/main";
+      const rNS =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+      const pkgNS =
+        "http://schemas.openxmlformats.org/package/2006/relationships";
+      const parser = new DOMParser();
+
+      const resolveRel = (slideFile, target) => {
+        const parts = slideFile.split("/");
+        parts.pop();
+        for (const seg of target.split("/")) {
+          if (seg === "..") parts.pop();
+          else if (seg !== ".") parts.push(seg);
+        }
+        return parts.join("/");
+      };
+
+      const getShapes = (doc) => {
+        const out = [];
+        for (const sp of doc.getElementsByTagNameNS(pNS, "sp")) {
+          const xfrm = sp.getElementsByTagNameNS(aNS, "xfrm")[0];
+          if (!xfrm) continue;
+          const off = xfrm.getElementsByTagNameNS(aNS, "off")[0];
+          if (!off) continue;
+          const x = Math.round(
+            (parseInt(off.getAttribute("x") || 0) / W_EMU) * 100,
+          );
+          const y = Math.round(
+            (parseInt(off.getAttribute("y") || 0) / H_EMU) * 100,
+          );
+          const paras = sp.getElementsByTagNameNS(aNS, "p");
+          const lines = [];
+          for (const para of paras) {
+            const tNodes = para.getElementsByTagNameNS(aNS, "t");
+            const line = Array.from(tNodes)
+              .map((t) => t.textContent)
+              .join("");
+            if (line.trim()) lines.push(line.trim());
+          }
+          const text = lines.join("\n").trim();
+          if (text) out.push({ x, y, text });
+        }
+        return out;
+      };
+
+      const getPics = (doc) => {
+        const out = [];
+        for (const pic of doc.getElementsByTagNameNS(pNS, "pic")) {
+          const blip = pic.getElementsByTagNameNS(aNS, "blip")[0];
+          if (!blip) continue;
+          const rId = blip.getAttributeNS(rNS, "embed");
+          if (!rId) continue;
+          const xfrm = pic.getElementsByTagNameNS(aNS, "xfrm")[0];
+          if (!xfrm) continue;
+          const off = xfrm.getElementsByTagNameNS(aNS, "off")[0];
+          if (!off) continue;
+          const x = Math.round(
+            (parseInt(off.getAttribute("x") || 0) / W_EMU) * 100,
+          );
+          const y = Math.round(
+            (parseInt(off.getAttribute("y") || 0) / H_EMU) * 100,
+          );
+          out.push({ x, y, rId });
+        }
+        return out;
+      };
+
+      const getRels = async (slideFile) => {
+        const relsPath =
+          slideFile.replace("ppt/slides/", "ppt/slides/_rels/") + ".rels";
+        const map = {};
+        if (!zip.files[relsPath]) return map;
+        const relsXml = await zip.files[relsPath].async("string");
+        const rDoc = parser.parseFromString(relsXml, "application/xml");
+        for (const rel of rDoc.getElementsByTagNameNS(pkgNS, "Relationship")) {
+          map[rel.getAttribute("Id")] = rel.getAttribute("Target");
+        }
+        return map;
+      };
+
+      const loadSlideImage = async (slideFile, rId, rels) => {
+        const target = rels[rId];
+        if (!target) return null;
+        const imgPath = resolveRel(slideFile, target);
+        if (!zip.files[imgPath]) return null;
+        const b64 = await zip.files[imgPath].async("base64");
+        const ext = imgPath.split(".").pop().toLowerCase();
+        const mime =
+          ext === "png"
+            ? "image/png"
+            : ext === "webp"
+              ? "image/webp"
+              : "image/jpeg";
+        return { data: `data:${mime};base64,${b64}` };
+      };
+
+      const slideFiles = Object.keys(zip.files)
+        .filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f))
+        .sort((a, b) => {
+          const nA = parseInt(a.match(/(\d+)\.xml$/)[1]);
+          const nB = parseInt(b.match(/(\d+)\.xml$/)[1]);
+          return nA - nB;
+        });
+
+      const newSlides = [];
+      let detectedTitle = "";
+
+      for (const slideFile of slideFiles) {
+        const xmlStr = await zip.files[slideFile].async("string");
+        const doc = parser.parseFromString(xmlStr, "application/xml");
+        const shapes = getShapes(doc);
+        const pics = getPics(doc);
+        const rels = await getRels(slideFile);
+
+        if (shapes.some((s) => s.text === "MEDIA PROPOSAL")) {
+          // Cover slide
+          const sl = newCoverSlide();
+          const titleShape = shapes.find(
+            (s) => s.y >= 34 && s.y <= 44 && s.text !== "MEDIA PROPOSAL",
+          );
+          if (titleShape) {
+            sl.title = titleShape.text;
+            detectedTitle = titleShape.text;
+          }
+          const clientShape = shapes.find(
+            (s) => s.y >= 68 && s.y <= 86 && !s.text.includes("www."),
+          );
+          if (clientShape) sl.clientName = clientShape.text;
+          newSlides.push(sl);
+        } else if (shapes.some((s) => s.text.includes("Terms") && s.y < 40)) {
+          // TnC slide
+          const sl = newTnCSlide();
+          const termsShape = shapes.find(
+            (s) => s.x >= 3 && s.x <= 10 && s.y >= 38,
+          );
+          if (termsShape) {
+            sl.terms = termsShape.text
+              .split("\n")
+              .map((l) => l.replace(/^\d+\.\s+/, "").trim())
+              .filter(Boolean)
+              .join("\n");
+          }
+          newSlides.push(sl);
+        } else if (shapes.some((s) => s.text === "Thank You")) {
+          newSlides.push(newThankyouSlide());
+        } else {
+          // Regular hoarding slide — parse text, extract known fields, rest → address
+          const parsed = parseHoardingShapes(shapes.map((s) => s.text));
+
+          // All content images (skip full-slide background at x=0,y=0)
+          const contentPics = pics.filter((p) => p.x > 1 || p.y > 1);
+
+          // One slide per image; if no images, still create one slide
+          const picList = contentPics.length > 0 ? contentPics : [null];
+          for (const pic of picList) {
+            const sl = newRegularSlide();
+            sl.address = parsed.address;
+            sl.backlit = parsed.backlit;
+            if (parsed.widthFt) {
+              sl.widthFt = parsed.widthFt;
+              sl.heightFt = parsed.heightFt;
+            }
+            if (parsed.isKiosk) {
+              sl.isKiosk = true;
+              sl.poles = parsed.poles || "";
+              sl.displays = parsed.displays || "";
+            }
+            if (parsed.rate) sl.rate = fmtRate(parsed.rate);
+
+            if (pic) {
+              const img = await loadSlideImage(slideFile, pic.rId, rels);
+              if (img) sl.photo = img.data;
+            }
+            newSlides.push(sl);
+          }
+        }
+      }
+
+      if (!newSlides.length) {
+        showToast("No slides found in this PPTX.");
+        return;
+      }
+      setSlides(newSlides);
+      if (detectedTitle) setProposal(detectedTitle);
+      setSelectedIdx(0);
+      showToast(`Imported ${newSlides.length} slides.`);
+    } catch (e) {
+      console.error(e);
+      showToast("Import failed: " + e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ── PPTX export ─────────────────────────────────────────────
+
+  const exportPPTX = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { default: pptxgen } = await import("pptxgenjs");
+      const pptx = new pptxgen();
+      pptx.layout = "LAYOUT_WIDE";
+      pptx.author = "Minaal Publicity";
+      pptx.company = "Minaal Publicity";
+      pptx.title = proposal;
+      const tpl = await fetchAsDataUrl("/studio/slide-template.png");
+
+      const addInfo = (sl, label, value, top, boxH, valFs) => {
+        sl.addText(label.toUpperCase(), {
+          x: X(70),
+          y: Y(top + 2),
+          w: X(27),
+          h: Y(3.5),
+          fontFace: "Arial",
+          fontSize: 9,
+          bold: true,
+          color: "888888",
+          margin: 0,
+          charSpacing: 1,
+        });
+        sl.addText(value || "—", {
+          x: X(70),
+          y: Y(top + 7),
+          w: X(27),
+          h: Y(boxH - 8),
+          fontFace: "Arial",
+          fontSize: valFs,
+          bold: true,
+          color: "1a1a1a",
+          margin: 0,
+          valign: "top",
+          fit: "shrink",
+        });
+      };
+
+      // Special rate gold box — right column of regular template
+      const addSpecialRateBox = (sl, value) => {
+        sl.addShape(pptx.ShapeType.roundRect, {
+          x: X(70),
+          y: Y(78),
+          w: X(27),
+          h: Y(15),
+          fill: { color: "E4A20F" },
+          line: { color: "E4A20F", width: 0 },
+          rectRadius: 0.12,
+        });
+        sl.addText("SPECIAL RATE", {
+          x: X(70),
+          y: Y(79.5),
+          w: X(27),
+          h: Y(3.5),
+          fontFace: "Arial",
+          fontSize: 8,
+          bold: true,
+          color: "FFFFFF",
+          align: "center",
+          margin: 0,
+          charSpacing: 1,
+        });
+        sl.addText(value || "—", {
+          x: X(70),
+          y: Y(83.5),
+          w: X(27),
+          h: Y(8.5),
+          fontFace: "Arial",
+          fontSize: 22,
+          bold: true,
+          color: "FFFFFF",
+          align: "center",
+          valign: "mid",
+          fit: "shrink",
+        });
+      };
+
+      // SVG icon helper — returns a data URI usable with addImage
+      const makeSvgIcon = (path, color = "D4900C") => {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#${color}" d="${path}"/></svg>`;
+        return "data:image/svg+xml;base64," + btoa(svg);
+      };
+      const ICON_PHONE =
+        "M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z";
+      const ICON_EMAIL =
+        "M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z";
+      const ICON_WEB =
+        "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95c-.32-1.25-.78-2.45-1.38-3.56 1.84.63 3.37 1.91 4.33 3.56zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2 0 .68.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56-1.84-.63-3.37-1.91-4.33-3.56zm2.95-8H5.08c.96-1.65 2.49-2.93 4.33-3.56C8.81 5.55 8.35 6.75 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2 0-.68.07-1.35.16-2h4.68c.09.65.16 1.32.16 2 0 .68-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95c-.96 1.65-2.49 2.93-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2 0-.68-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z";
+
+      const altTpl = await fetchAsDataUrl("/studio/slide-template-alt.png");
+      const addAltBg = (sl) => sl.addImage({ data: altTpl, x: 0, y: 0, w: W, h: H });
+
+      for (const s of slides) {
+        const sl = pptx.addSlide();
+
+        if (s.type === "cover") {
+          addAltBg(sl);
+          // Content starts at 30% — "MEDIA PROPOSAL" eyebrow
+          sl.addText("MEDIA PROPOSAL", {
+            x: X(5),
+            y: Y(30),
+            w: X(55),
+            h: Y(6),
+            fontFace: "Arial",
+            fontSize: 11,
+            bold: true,
+            color: "D4900C",
+            charSpacing: 3,
+          });
+          // Main proposal title — large bold gold
+          sl.addText(s.title || proposal, {
+            x: X(5),
+            y: Y(36),
+            w: X(60),
+            h: Y(24),
+            fontFace: "Arial",
+            fontSize: 42,
+            bold: true,
+            color: "D4900C",
+            valign: "top",
+            fit: "shrink",
+          });
+          // Gold divider line
+          sl.addShape(pptx.ShapeType.rect, {
+            x: X(5),
+            y: Y(63),
+            w: X(11),
+            h: Y(0.6),
+            fill: { color: "D4900C" },
+            line: { type: "none" },
+          });
+          // "PREPARED FOR" label
+          sl.addText("PREPARED FOR", {
+            x: X(5),
+            y: Y(66),
+            w: X(55),
+            h: Y(5),
+            fontFace: "Arial",
+            fontSize: 10,
+            bold: true,
+            color: "D4900C",
+            charSpacing: 3,
+          });
+          // Client name
+          if (s.clientName) {
+            sl.addText(s.clientName, {
+              x: X(5),
+              y: Y(72),
+              w: X(55),
+              h: Y(12),
+              fontFace: "Arial",
+              fontSize: 20,
+              color: "D4900C",
+              fit: "shrink",
+            });
+          }
+          // Website link (clickable)
+          sl.addText(
+            [
+              {
+                text: "www.minaal.co.in",
+                options: {
+                  hyperlink: {
+                    url: "https://www.minaal.co.in",
+                    tooltip: "Visit Minaal Publicity",
+                  },
+                },
+              },
+            ],
+            {
+              x: X(5),
+              y: Y(87),
+              w: X(40),
+              h: Y(7),
+              fontFace: "Arial",
+              fontSize: 12,
+              color: "D4900C",
+            },
+          );
+        } else if (s.type === "tnc") {
+          addAltBg(sl);
+          // Title starts at 30% — gold like cover/thank you
+          sl.addText("Terms & Conditions", {
+            x: X(5),
+            y: Y(30),
+            w: X(55),
+            h: Y(8),
+            fontFace: "Arial",
+            fontSize: 22,
+            bold: true,
+            color: "D4900C",
+            margin: 0,
+            valign: "mid",
+          });
+          const terms = (s.terms || TNC_ITEMS.join("\n"))
+            .split("\n")
+            .filter((t) => t.trim());
+          sl.addText(
+            terms.map((item, i) => ({
+              text: `${i + 1}.  ${item.trim()}\n`,
+              options: { paraSpaceAfter: 4 },
+            })),
+            {
+              x: X(5),
+              y: Y(40),
+              w: X(55),
+              h: Y(52),
+              fontFace: "Arial",
+              fontSize: 12,
+              color: "D4900C",
+              valign: "top",
+              lineSpacingMultiple: 1.15,
+            },
+          );
+        } else if (s.type === "thankyou") {
+          addAltBg(sl);
+          // Content starts at 30% — "Thank You" large bold gold
+          sl.addText("Thank You", {
+            x: X(5),
+            y: Y(30),
+            w: X(55),
+            h: Y(18),
+            fontFace: "Arial",
+            fontSize: 64,
+            bold: true,
+            color: "D4900C",
+            valign: "middle",
+            fit: "shrink",
+          });
+          // Tagline
+          sl.addText("Let's accelerate your brand.", {
+            x: X(5),
+            y: Y(50),
+            w: X(55),
+            h: Y(8),
+            fontFace: "Arial",
+            fontSize: 18,
+            color: "D4900C",
+          });
+          // Gold divider line
+          sl.addShape(pptx.ShapeType.rect, {
+            x: X(5),
+            y: Y(59),
+            w: X(10),
+            h: Y(0.6),
+            fill: { color: "D4900C" },
+            line: { type: "none" },
+          });
+          // Contact icons — inline SVG images placed left of each row
+          const iSz = 0.26;
+          const iGap = 0.12;
+          const iX = X(5);
+          const tX = iX + iSz + iGap;
+          const tW = X(50) - iSz - iGap;
+          const rowH = Y(7);
+          const iOff = (rowH - iSz) / 2;
+          // Phone
+          sl.addImage({
+            data: makeSvgIcon(ICON_PHONE),
+            x: iX,
+            y: Y(63) + iOff,
+            w: iSz,
+            h: iSz,
+          });
+          sl.addText("98250 76797", {
+            x: tX,
+            y: Y(63),
+            w: tW,
+            h: rowH,
+            fontFace: "Arial",
+            fontSize: 18,
+            bold: true,
+            color: "D4900C",
+            valign: "mid",
+          });
+          // Email (clickable)
+          sl.addImage({
+            data: makeSvgIcon(ICON_EMAIL),
+            x: iX,
+            y: Y(70) + iOff,
+            w: iSz,
+            h: iSz,
+          });
+          sl.addText(
+            [
+              {
+                text: "info@minaal.co.in",
+                options: {
+                  hyperlink: {
+                    url: "mailto:info@minaal.co.in",
+                    tooltip: "Email Minaal Publicity",
+                  },
+                },
+              },
+            ],
+            {
+              x: tX,
+              y: Y(70),
+              w: tW,
+              h: rowH,
+              fontFace: "Arial",
+              fontSize: 18,
+              bold: true,
+              color: "D4900C",
+              valign: "mid",
+            },
+          );
+          // Website (clickable)
+          sl.addImage({
+            data: makeSvgIcon(ICON_WEB),
+            x: iX,
+            y: Y(77) + iOff,
+            w: iSz,
+            h: iSz,
+          });
+          sl.addText(
+            [
+              {
+                text: "www.minaal.co.in",
+                options: {
+                  hyperlink: {
+                    url: "https://www.minaal.co.in",
+                    tooltip: "Visit Minaal Publicity",
+                  },
+                },
+              },
+            ],
+            {
+              x: tX,
+              y: Y(77),
+              w: tW,
+              h: rowH,
+              fontFace: "Arial",
+              fontSize: 18,
+              bold: true,
+              color: "D4900C",
+              valign: "mid",
+            },
+          );
+        } else {
+          sl.addImage({ data: tpl, x: 0, y: 0, w: W, h: H });
+          sl.addText(s.title || "", {
+            x: X(4.5),
+            y: Y(5),
+            w: X(60),
+            h: Y(10),
+            fontFace: "Arial",
+            fontSize: 24,
+            bold: true,
+            color: "1a1a1a",
+            margin: 0,
+            valign: "mid",
+            fit: "shrink",
+            breakLine: false,
+          });
+          if (s.photo) {
+            const imgData = await renderPhotoToCanvas(
+              s.photo,
+              s.photoX,
+              s.photoY,
+              s.photoScale,
+              Math.round(BW * 150),
+              Math.round(BH * 150),
+            );
+            sl.addImage({ data: imgData, x: BX, y: BY, w: BW, h: BH });
+          }
+          const sz = sizeStr(s);
+          const addrTop = s.rate ? 22 : 35;
+          const sizeTop = s.rate ? 40 : 53;
+          addInfo(sl, "Location / Landmark", s.address || "", addrTop, 20, 16);
+          addInfo(sl, s.isKiosk ? "Kiosk Size" : "Hoarding Size", sz, sizeTop, 22, 19);
+          if (s.rate) addInfo(sl, "Rate", s.rate, 56, 13, 18);
+          if (s.specialRate) addSpecialRateBox(sl, s.specialRate);
+          else if (s.rate) addInfo(sl, "Special Rate", s.specialRate, 68, 15, 20);
+        }
+      }
+      await pptx.writeFile({ fileName: safeName(proposal) + ".pptx" });
+      showToast("PowerPoint downloaded.");
+    } catch (err) {
+      console.error(err);
+      showToast("Export failed: " + err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ContentTab is rendered below via module-level component (see top of file)
+
+  // ── Render ───────────────────────────────────────────────────
+
+  return (
+    <div className="ppt-shell">
+      {/* Hidden file inputs */}
+      <input
+        ref={photoRef}
+        type="file"
+        accept="image/*"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          applyPhoto(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={bulkRef}
+        type="file"
+        accept="image/*"
+        multiple
+        style={{ display: "none" }}
+        onChange={(e) => {
+          bulkUpload(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={draftRef}
+        type="file"
+        accept=".json,application/json"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          openDraft(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={excelRef}
+        type="file"
+        accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          importExcel(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={importRef}
+        type="file"
+        accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          importPPTX(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+
+      {/* ── Left: slide list ── */}
+      <aside className="ppt-panel">
+        <div className="ppt-panel__head">
+          <span className="ppt-panel__title">Slides</span>
+          <span className="ppt-panel__count">{slides.length}</span>
+        </div>
+
+        <div
+          className="ppt-slide-list"
+          onDragEnd={() => {
+            setDragOverIdx(-1);
+            dragSrcIdx.current = -1;
+          }}
+        >
+          {slides.map((s, i) => (
+            <div
+              key={s.id}
+              className={[
+                "ppt-slide-row",
+                i === selectedIdx ? "ppt-slide-row--active" : "",
+                dragOverIdx === i ? "ppt-slide-row--dragover" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
+              onClick={() => {
+                setSelectedIdx(i);
+                setOpenMenuIdx(-1);
+              }}
+              draggable
+              onDragStart={() => handleDragStart(i)}
+              onDragOver={(e) => {
+                e.preventDefault();
+                handleDragOver(i);
+              }}
+              onDragLeave={handleDragLeave}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleDrop(i);
+              }}
+            >
+              <div className="ppt-slide-row__drag">⠿</div>
+              <div className="ppt-slide-row__thumb">
+                <img src="/studio/slide-template.png" alt="" />
+                {s.photo && (
+                  <img
+                    src={s.photo}
+                    className="ppt-thumb__overlay"
+                    alt=""
+                    style={{
+                      objectFit: "cover",
+                      objectPosition: `${s.photoX ?? 50}% ${s.photoY ?? 50}%`,
+                    }}
+                  />
+                )}
+                {s.type === "cover" && (
+                  <span className="ppt-thumb__badge">Cover</span>
+                )}
+                {s.type === "tnc" && (
+                  <span className="ppt-thumb__badge ppt-thumb__badge--tnc">
+                    T&C
+                  </span>
+                )}
+                {s.type === "thankyou" && (
+                  <span className="ppt-thumb__badge">TY</span>
+                )}
+              </div>
+              <div className="ppt-slide-row__info">
+                <strong>
+                  {s.type === "regular"
+                    ? s.address
+                      ? s.address.split("\n")[0]
+                      : `Slide ${i + 1}`
+                    : s.name}
+                </strong>
+                <span>#{String(i + 1).padStart(2, "0")}</span>
+              </div>
+              <div className="ppt-slide-row__menu-wrap">
+                <button
+                  className="ppt-slide-row__menu"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenMenuIdx(openMenuIdx === i ? -1 : i);
+                  }}
+                >
+                  ⋮
+                </button>
+                {openMenuIdx === i && (
+                  <div className="ppt-slide-dropdown">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        duplicateSlide(i);
+                        setOpenMenuIdx(-1);
+                      }}
+                    >
+                      Duplicate
+                    </button>
+                    {slides.length > 1 && (
+                      <button
+                        className="ppt-dd-delete"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteSlide(i);
+                          setOpenMenuIdx(-1);
+                        }}
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="ppt-panel__btns">
+          <button
+            className="ppt-panel-btn ppt-panel-btn--primary"
+            onClick={addSlide}
+          >
+            New slide
+          </button>
+          <button
+            className="ppt-panel-btn ppt-panel-btn--outline"
+            onClick={() => bulkRef.current?.click()}
+          >
+            Add photos
+          </button>
+          <div className="ppt-panel-btn-row">
+            <button
+              className="ppt-panel-btn ppt-panel-btn--outline"
+              onClick={() => excelRef.current?.click()}
+            >
+              Add from Excel
+            </button>
+            <button
+              className="ppt-panel-btn ppt-panel-btn--outline ppt-panel-btn--sample"
+              onClick={downloadSampleExcel}
+              title="Download a sample Excel file"
+            >
+              Template
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* ── Centre: stage ── */}
+      <main className="ppt-stage">
+        <div className="ppt-toolbar">
+          <div className="ppt-toolbar__title-wrap">
+            <input
+              className="ppt-toolbar__title"
+              value={proposal}
+              onChange={(e) => setProposal(e.target.value)}
+              placeholder="Proposal title"
+            />
+            <button className="ppt-toolbar__pencil" title="Edit title">
+              ✎
+            </button>
+          </div>
+          <div className="ppt-toolbar__divider" />
+          <div className="ppt-toolbar__slidenav">
+            <button
+              disabled={selectedIdx === 0}
+              onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
+            >
+              ‹
+            </button>
+            <span>
+              Slide {selectedIdx + 1} of {slides.length}
+            </span>
+            <button
+              disabled={selectedIdx === slides.length - 1}
+              onClick={() =>
+                setSelectedIdx((i) => Math.min(slides.length - 1, i + 1))
+              }
+            >
+              ›
+            </button>
+          </div>
+          <div className="ppt-toolbar__divider" />
+          <div className="ppt-toolbar__zoom">
+            <button
+              disabled={zoom <= 50}
+              onClick={() => setZoom((z) => Math.max(50, z - 25))}
+            >
+              −
+            </button>
+            <span>{zoom}%</span>
+            <button
+              disabled={zoom >= 150}
+              onClick={() => setZoom((z) => Math.min(150, z + 25))}
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        <div className="ppt-preview-wrapper">
+          <div
+            className="ppt-preview-scaler"
+            style={{ transform: `scale(${zoom / 100})` }}
+          >
+            <SlidePreview slide={slide} proposal={proposal} />
+          </div>
+        </div>
+
+        <div className="ppt-stage__foot">
+          <span>Live preview · Minaal branded template</span>
+          <span>16:9 widescreen</span>
+        </div>
+      </main>
+
+      {/* ── Right: editor ── */}
+      <aside className="ppt-editor">
+        <div className="ppt-editor__header">
+          <h2 className="ppt-editor__title">Slide details</h2>
+        </div>
+        <ContentTab
+          slide={slide}
+          slideIdx={selectedIdx}
+          updateSlide={updateSlide}
+          setSlides={setSlides}
+          proposal={proposal}
+          photoRef={photoRef}
+          dropZoneDragging={dropZoneDragging}
+          setDropZoneDragging={setDropZoneDragging}
+          applyPhoto={applyPhoto}
+        />
+      </aside>
+
+      {toast && (
+        <div className="ppt-toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default PPTGenerator;

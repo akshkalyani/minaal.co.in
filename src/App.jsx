@@ -42,6 +42,12 @@ import CityAdvertisingPage from "./pages/seo/CityAdvertisingPage.jsx";
 // IT Mini-Site (lazy loaded, fully standalone)
 const ITHome = lazy(() => import("./pages/IT/ITHome.jsx"));
 
+// Studio — internal admin area (lazy loaded, standalone)
+const StudioLogin = lazy(() => import("./pages/admin/StudioLogin.jsx"));
+const StudioGuard = lazy(() => import("./pages/admin/StudioGuard.jsx"));
+const StudioLayout = lazy(() => import("./pages/admin/StudioLayout.jsx"));
+const PPTGenerator = lazy(() => import("./pages/admin/PPTGenerator.jsx"));
+
 // SEO Service Pages (lazy loaded for performance)
 const HoardingGujaratPage = lazy(
   () => import("./pages/seo/HoardingGujaratPage.jsx"),
@@ -133,6 +139,17 @@ function App() {
         <Routes>
           {/* ── IT Mini-Site (standalone, no main layout) ── */}
           <Route path="/it" element={<ITHome />} />
+
+          {/* ── Studio — internal admin area (standalone) ── */}
+          <Route path="/studio">
+            <Route index element={<StudioLogin />} />
+            <Route element={<StudioGuard />}>
+              <Route element={<StudioLayout />}>
+                <Route index element={<Navigate to="ppt" replace />} />
+                <Route path="ppt" element={<PPTGenerator />} />
+              </Route>
+            </Route>
+          </Route>
 
           {/* ── Main Advertising Site (with Navbar + Footer) ── */}
           <Route element={<MainLayout isLoading={isLoading} />}>
