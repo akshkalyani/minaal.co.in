@@ -17,8 +17,8 @@ const CONTACT_ITEMS = [
   { icon: <FaPhoneAlt />, text: "+91 98250 76797", href: "tel:+919825076797" },
   {
     icon: <FaEnvelope />,
-    text: "info@minaal.co.in",
-    href: "mailto:info@minaal.co.in",
+    text: "info.minaal@gmail.com",
+    href: "mailto:info.minaal@gmail.com",
   },
   { icon: <FaMapMarkerAlt />, text: "Rajkot, Gujarat", href: null },
 ];

@@ -47,6 +47,9 @@ const StudioLogin = lazy(() => import("./pages/admin/StudioLogin.jsx"));
 const StudioGuard = lazy(() => import("./pages/admin/StudioGuard.jsx"));
 const StudioLayout = lazy(() => import("./pages/admin/StudioLayout.jsx"));
 const PPTGenerator = lazy(() => import("./pages/admin/PPTGenerator.jsx"));
+const InvoiceGenerator = lazy(
+  () => import("./pages/admin/InvoiceGenerator.jsx"),
+);
 
 // SEO Service Pages (lazy loaded for performance)
 const HoardingGujaratPage = lazy(
@@ -147,6 +150,7 @@ function App() {
               <Route element={<StudioLayout />}>
                 <Route index element={<Navigate to="ppt" replace />} />
                 <Route path="ppt" element={<PPTGenerator />} />
+                <Route path="invoice" element={<InvoiceGenerator />} />
               </Route>
             </Route>
           </Route>

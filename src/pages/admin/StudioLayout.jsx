@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
-import { MdLogout } from 'react-icons/md';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { MdLogout, MdSlideshow, MdReceiptLong } from 'react-icons/md';
 import { getSession, logout } from '../../admin/auth';
 import { NavActionsContext } from '../../admin/NavActionsContext';
 import '../../styles/studio.css';
@@ -45,6 +45,19 @@ const StudioLayout = () => {
               <span className="st-topnav__sep">/</span>
               <span className="st-topnav__sub">STUDIO</span>
             </div>
+
+            <nav className="st-topnav__nav">
+              <NavLink to="/studio/ppt" className={({ isActive }) => `st-tnav-link${isActive ? ' st-tnav-link--active' : ''}`}>
+                <MdSlideshow size={15} />
+                Proposal Builder
+              </NavLink>
+              {session?.role === 'ceo' && (
+                <NavLink to="/studio/invoice" className={({ isActive }) => `st-tnav-link${isActive ? ' st-tnav-link--active' : ''}`}>
+                  <MdReceiptLong size={15} />
+                  Invoice
+                </NavLink>
+              )}
+            </nav>
 
             {navSlot && <div className="st-nav-actions">{navSlot}</div>}
 

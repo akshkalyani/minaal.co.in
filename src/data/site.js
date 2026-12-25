@@ -22,7 +22,7 @@ export const SHOW_IT_SERVICES = false;
 export const CONTACT = {
   phone: "+91 98250 76797",
   phoneHref: "tel:+919825076797",
-  emails: ["info@minaal.co.in", "sales@minaal.co.in"],
+  emails: ["info.minaal@gmail.com", "sales@minaal.co.in"],
   address: ["317, City Shop Complex,", "Yagnik Rd., Rajkot,", "Gujarat, India"],
   serviceArea: "Serving Rajkot & Entire Saurashtra Region",
   hours: ["Monday – Saturday: 9:00 AM – 7:00 PM", "Sunday: By Appointment Only"],
