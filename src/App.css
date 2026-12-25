@@ -3137,6 +3137,21 @@ html {
   font-size: 0.97rem;
 }
 
+.terms-notice-banner--email {
+  background: linear-gradient(135deg, #f0f7ff, #f7fbff);
+  border-color: rgba(37, 99, 235, 0.25);
+  border-left-color: #2563eb;
+}
+
+.terms-notice-banner--email a {
+  color: #2563eb;
+  text-decoration: none;
+}
+
+.terms-notice-banner--email a:hover {
+  text-decoration: underline;
+}
+
 .terms-section {
   margin-bottom: 2.5rem;
   padding-bottom: 2.5rem;
@@ -3195,6 +3210,58 @@ html {
 
 .terms-contact-box a:hover {
   text-decoration: underline;
+}
+
+.terms-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin: 1.25rem 0;
+}
+
+.terms-step {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.terms-step__num {
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--primary-color);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.9rem;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+
+.terms-step__body {
+  flex: 1;
+}
+
+.terms-step__body strong {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 1rem;
+}
+
+.terms-step__body p {
+  margin: 0 0 0.5rem;
+}
+
+.terms-address {
+  font-style: normal;
+  background: var(--light-gray);
+  border-left: 3px solid var(--primary-color);
+  padding: 0.65rem 1rem;
+  border-radius: 0 8px 8px 0;
+  margin: 0.5rem 0;
+  line-height: 1.7;
+  font-size: 0.95rem;
 }
 
 .terms-last-updated {

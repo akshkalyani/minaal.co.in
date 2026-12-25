@@ -736,10 +736,10 @@ const SlidePreview = ({ slide, proposal }) => {
               <MdEmail />
             </span>
             <a
-              href="mailto:info@minaal.co.in"
+              href="mailto:info.minaal@gmail.com"
               className="ppt-ty-text ppt-ty-link"
             >
-              info@minaal.co.in
+              info.minaal@gmail.com
             </a>
           </div>
           <div className="ppt-ty-row">
@@ -2176,10 +2176,10 @@ const PPTGenerator = () => {
           sl.addText(
             [
               {
-                text: "info@minaal.co.in",
+                text: "info.minaal@gmail.com",
                 options: {
                   hyperlink: {
-                    url: "mailto:info@minaal.co.in",
+                    url: "mailto:info.minaal@gmail.com",
                     tooltip: "Email Minaal Publicity",
                   },
                 },
@@ -2284,7 +2284,6 @@ const PPTGenerator = () => {
     }
   };
 
-
   // ── PDF export ──────────────────────────────────────────────
 
   const exportPDF = async () => {
@@ -2294,18 +2293,27 @@ const PPTGenerator = () => {
     try {
       const { jsPDF } = await import("jspdf");
 
-      const CW = 1920, CH = 1080;
+      const CW = 1920,
+        CH = 1080;
       const cpx = (p) => (p / 100) * CW;
       const cpy = (p) => (p / 100) * CH;
       const pt2px = 2;
-      const PDF_W = 338.67, PDF_H = 190.5;
+      const PDF_W = 338.67,
+        PDF_H = 190.5;
 
-      const pdf = new jsPDF({ orientation: "l", unit: "mm", format: [PDF_W, PDF_H] });
+      const pdf = new jsPDF({
+        orientation: "l",
+        unit: "mm",
+        format: [PDF_W, PDF_H],
+      });
 
       const tplImg = await loadImage("/studio/slide-template.png");
       const altTplImg = await loadImage("/studio/slide-template-alt.png");
 
-      const GOLD = "#D4900C", DARK = "#1a1a1a", GREY = "#888888", WHITE = "#ffffff";
+      const GOLD = "#D4900C",
+        DARK = "#1a1a1a",
+        GREY = "#888888",
+        WHITE = "#ffffff";
 
       const setFont = (ctx, size, weight = "normal") => {
         ctx.font = `${weight} ${size}px Arial, sans-serif`;
@@ -2317,8 +2325,10 @@ const PPTGenerator = () => {
         let cur = "";
         for (const w of words) {
           const test = cur ? `${cur} ${w}` : w;
-          if (ctx.measureText(test).width > maxWidth && cur) { lines.push(cur); cur = w; }
-          else cur = test;
+          if (ctx.measureText(test).width > maxWidth && cur) {
+            lines.push(cur);
+            cur = w;
+          } else cur = test;
         }
         if (cur) lines.push(cur);
         return lines;
@@ -2326,14 +2336,16 @@ const PPTGenerator = () => {
 
       // Mirror addInfo from PPTX export (same top%, same font sizes)
       const drawInfo = (ctx, label, value, topPct, valFsPt) => {
-        const x = cpx(70), maxW = cpx(27);
+        const x = cpx(70),
+          maxW = cpx(27);
         setFont(ctx, 9 * pt2px, "bold");
         ctx.fillStyle = GREY;
         ctx.fillText(label.toUpperCase(), x, cpy(topPct + 3.5));
         setFont(ctx, valFsPt * pt2px, "bold");
         ctx.fillStyle = DARK;
         const lh = valFsPt * pt2px * 1.3;
-        wrapText(ctx, value || "—", maxW).slice(0, 4)
+        wrapText(ctx, value || "—", maxW)
+          .slice(0, 4)
           .forEach((l, i) => ctx.fillText(l, x, cpy(topPct + 8) + i * lh));
       };
 
@@ -2342,14 +2354,23 @@ const PPTGenerator = () => {
         if (idx > 0) pdf.addPage([PDF_W, PDF_H], "l");
 
         const c = document.createElement("canvas");
-        c.width = CW; c.height = CH;
+        c.width = CW;
+        c.height = CH;
         const ctx = c.getContext("2d");
 
         if (s.type === "regular") {
           ctx.drawImage(tplImg, 0, 0, CW, CH);
           if (s.photo) {
-            const bw = Math.round(cpx(64.4)), bh = Math.round(cpy(73.5));
-            const pData = await renderPhotoToCanvas(s.photo, s.photoX, s.photoY, s.photoScale, bw, bh);
+            const bw = Math.round(cpx(64.4)),
+              bh = Math.round(cpy(73.5));
+            const pData = await renderPhotoToCanvas(
+              s.photo,
+              s.photoX,
+              s.photoY,
+              s.photoScale,
+              bw,
+              bh,
+            );
             ctx.drawImage(await loadImage(pData), cpx(4), cpy(18), bw, bh);
           }
           setFont(ctx, 24 * pt2px, "bold");
@@ -2357,16 +2378,25 @@ const PPTGenerator = () => {
           ctx.fillText(s.title || "", cpx(4.5), cpy(11));
 
           const sz = sizeStr(s);
-          const rateOk = hasRate(s.rate), srOk = hasRate(s.specialRate);
-          const addrTop = rateOk ? 22 : 35, sizeTop = rateOk ? 40 : 53;
+          const rateOk = hasRate(s.rate),
+            srOk = hasRate(s.specialRate);
+          const addrTop = rateOk ? 22 : 35,
+            sizeTop = rateOk ? 40 : 53;
           drawInfo(ctx, "Location / Landmark", s.address || "", addrTop, 14);
-          drawInfo(ctx, s.isKiosk ? "Kiosk Size" : "Hoarding Size", sz, sizeTop, 16);
+          drawInfo(
+            ctx,
+            s.isKiosk ? "Kiosk Size" : "Hoarding Size",
+            sz,
+            sizeTop,
+            16,
+          );
           if (rateOk) drawInfo(ctx, "Rate", s.rate, 56, 16);
           if (srOk) {
             ctx.fillStyle = "#E4A20F";
             ctx.fillRect(cpx(70), cpy(78), cpx(27), cpy(15));
             setFont(ctx, 8 * pt2px, "bold");
-            ctx.fillStyle = WHITE; ctx.textAlign = "center";
+            ctx.fillStyle = WHITE;
+            ctx.textAlign = "center";
             ctx.fillText("SPECIAL RATE", cpx(70) + cpx(27) / 2, cpy(81.5));
             setFont(ctx, 20 * pt2px, "bold");
             ctx.fillText(s.specialRate, cpx(70) + cpx(27) / 2, cpy(90));
@@ -2374,44 +2404,69 @@ const PPTGenerator = () => {
           }
         } else if (s.type === "cover") {
           ctx.drawImage(altTplImg, 0, 0, CW, CH);
-          setFont(ctx, 11 * pt2px, "bold"); ctx.fillStyle = GOLD;
+          setFont(ctx, 11 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
           ctx.fillText("MEDIA PROPOSAL", cpx(5), cpy(34));
-          setFont(ctx, 42 * pt2px, "bold"); ctx.fillStyle = GOLD;
+          setFont(ctx, 42 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
           ctx.fillText(s.title || proposal, cpx(5), cpy(53));
           ctx.fillStyle = GOLD;
           ctx.fillRect(cpx(5), cpy(63), cpx(11), cpy(0.6));
-          setFont(ctx, 10 * pt2px, "bold"); ctx.fillStyle = GOLD;
+          setFont(ctx, 10 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
           ctx.fillText("PREPARED FOR", cpx(5), cpy(70));
           if (s.clientName) {
-            setFont(ctx, 20 * pt2px, "normal"); ctx.fillStyle = GOLD;
+            setFont(ctx, 20 * pt2px, "normal");
+            ctx.fillStyle = GOLD;
             ctx.fillText(s.clientName, cpx(5), cpy(78));
           }
-          setFont(ctx, 12 * pt2px, "normal"); ctx.fillStyle = GOLD;
+          setFont(ctx, 12 * pt2px, "normal");
+          ctx.fillStyle = GOLD;
           ctx.fillText("www.minaal.co.in", cpx(5), cpy(90));
         } else if (s.type === "tnc") {
           ctx.drawImage(altTplImg, 0, 0, CW, CH);
-          setFont(ctx, 22 * pt2px, "bold"); ctx.fillStyle = GOLD;
+          setFont(ctx, 22 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
           ctx.fillText("Terms & Conditions", cpx(5), cpy(36));
-          const terms = (s.terms || TNC_ITEMS.join("\n")).split("\n").filter((t) => t.trim());
-          setFont(ctx, 12 * pt2px, "normal"); ctx.fillStyle = GOLD;
-          terms.slice(0, 10).forEach((item, i) =>
-            ctx.fillText(`${i + 1}.  ${item.trim()}`, cpx(5), cpy(43 + i * 5.5))
-          );
+          const terms = (s.terms || TNC_ITEMS.join("\n"))
+            .split("\n")
+            .filter((t) => t.trim());
+          setFont(ctx, 12 * pt2px, "normal");
+          ctx.fillStyle = GOLD;
+          terms
+            .slice(0, 10)
+            .forEach((item, i) =>
+              ctx.fillText(
+                `${i + 1}.  ${item.trim()}`,
+                cpx(5),
+                cpy(43 + i * 5.5),
+              ),
+            );
         } else if (s.type === "thankyou") {
           ctx.drawImage(altTplImg, 0, 0, CW, CH);
-          setFont(ctx, 64 * pt2px, "bold"); ctx.fillStyle = GOLD;
+          setFont(ctx, 64 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
           ctx.fillText("Thank You", cpx(5), cpy(46));
-          setFont(ctx, 18 * pt2px, "normal"); ctx.fillStyle = GOLD;
+          setFont(ctx, 18 * pt2px, "normal");
+          ctx.fillStyle = GOLD;
           ctx.fillText("Let's accelerate your brand.", cpx(5), cpy(53));
           ctx.fillStyle = GOLD;
           ctx.fillRect(cpx(5), cpy(59), cpx(10), cpy(0.6));
-          setFont(ctx, 18 * pt2px, "bold"); ctx.fillStyle = GOLD;
+          setFont(ctx, 18 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
           ctx.fillText("98250 76797", cpx(8), cpy(68));
-          ctx.fillText("info@minaal.co.in", cpx(8), cpy(75));
+          ctx.fillText("info.minaal@gmail.com", cpx(8), cpy(75));
           ctx.fillText("www.minaal.co.in", cpx(8), cpy(82));
         }
 
-        pdf.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, PDF_W, PDF_H);
+        pdf.addImage(
+          c.toDataURL("image/jpeg", 0.92),
+          "JPEG",
+          0,
+          0,
+          PDF_W,
+          PDF_H,
+        );
       }
 
       pdf.save(safeName(proposal) + ".pdf");

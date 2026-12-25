@@ -13,6 +13,24 @@ const PrivacyPolicy = () => {
         </div>
 
         <div className="terms-content">
+          <div className="terms-notice-banner terms-notice-banner--email">
+            <div className="terms-notice-icon">📧</div>
+            <div>
+              <strong>Primary Contact &amp; Legal Communication Email</strong>
+              <p>
+                All formal communication, data requests, complaints, and legal
+                correspondence must be sent to:{" "}
+                <a href="mailto:info.minaal@gmail.com">
+                  <strong>info.minaal@gmail.com</strong>
+                </a>
+                . The domain address <strong>info@minaal.co.in</strong> may be
+                unserviceable or unmonitored. Only emails received at{" "}
+                <strong>info.minaal@gmail.com</strong> will be treated as
+                formally received by Minaal Publicity.
+              </p>
+            </div>
+          </div>
+
           <div className="terms-section">
             <h2>1. Introduction</h2>
             <p>
@@ -154,7 +172,7 @@ const PrivacyPolicy = () => {
               <li>Correction of inaccurate data</li>
               <li>Deletion of data (where legally permissible)</li>
             </ul>
-            <p>Requests may be submitted via email at: info@minaal.co.in</p>
+            <p>Requests may be submitted via email at: info.minaal@gmail.com</p>
           </div>
 
           <div className="terms-section">
@@ -190,10 +208,133 @@ const PrivacyPolicy = () => {
               damages arising from the use of this website or reliance on its
               content.
             </p>
+            <p>
+              This includes, without limitation, any liability arising from the
+              inadvertent inclusion in any content, material, or media of any:
+            </p>
+            <ul>
+              <li>Person, individual, or their likeness</li>
+              <li>Brand, trademark, logo, or business identity</li>
+              <li>Vehicle or any identifying feature thereof</li>
+              <li>
+                Any other media, copyrighted work, or third-party intellectual
+                property
+              </li>
+            </ul>
+            <p>
+              Such inclusions, if they occur, are unintentional. Minaal
+              Publicity does not accept liability for any claim arising from
+              mistaken or incidental inclusion of the above in any generated,
+              published, or distributed content.
+            </p>
           </div>
 
           <div className="terms-section">
-            <h2>15. Updates to This Policy</h2>
+            <h2>15. Unauthorised Access — Legal Action</h2>
+            <p>
+              Restricted sections of Minaal Publicity's digital infrastructure —
+              including internal tools, administrative portals, and any
+              password-protected area — are accessible only to authorised
+              personnel.
+            </p>
+            <p>
+              <strong>
+                Any unauthorised access, attempted access, or misuse of
+                restricted systems is a violation of applicable law and will
+                result in legal action.
+              </strong>{" "}
+              Minaal Publicity reserves the right to pursue civil and criminal
+              remedies under the Information Technology Act, 2000 and any other
+              applicable legislation against parties found to have accessed
+              restricted systems without authorisation.
+            </p>
+            <p>
+              Minaal Publicity also reserves the right to log access attempts,
+              retain relevant data as evidence, and share such data with law
+              enforcement or legal counsel as required.
+            </p>
+          </div>
+
+          <div className="terms-section">
+            <h2>16. Formal Complaint &amp; Disclosure Procedure</h2>
+            <p>
+              Any complaint, data-related concern, disclosure, or liability
+              matter that you wish to raise formally with Minaal Publicity must
+              follow the procedure below. Only concerns submitted through this
+              process will be formally acknowledged and acted upon.
+            </p>
+
+            <div className="terms-steps">
+              <div className="terms-step">
+                <div className="terms-step__num">1</div>
+                <div className="terms-step__body">
+                  <strong>Send a Registered Post</strong>
+                  <p>
+                    Submit your complaint in writing and dispatch it via{" "}
+                    <strong>
+                      registered post with acknowledgement due (RPAD)
+                    </strong>{" "}
+                    to:
+                  </p>
+                  <address className="terms-address">
+                    Minaal Publicity
+                    <br />
+                    317, City Shop Complex,
+                    <br />
+                    Yagnik Road, Rajkot,
+                    <br />
+                    Gujarat — India
+                  </address>
+                  <p>
+                    Include your name, contact details, and a clear description
+                    of the concern. Retain your postal receipt and tracking
+                    reference.
+                  </p>
+                </div>
+              </div>
+
+              <div className="terms-step">
+                <div className="terms-step__num">2</div>
+                <div className="terms-step__body">
+                  <strong>Call and Follow Up</strong>
+                  <p>
+                    After posting, call{" "}
+                    <a href="tel:+919825076797">+91 98250 76797</a> to notify us
+                    of the posted complaint and provide your tracking reference
+                    so it is flagged for review upon arrival.
+                  </p>
+                </div>
+              </div>
+
+              <div className="terms-step">
+                <div className="terms-step__num">3</div>
+                <div className="terms-step__body">
+                  <strong>Send an Email for Digital Acknowledgement</strong>
+                  <p>
+                    Email a copy of your complaint to{" "}
+                    <a href="mailto:info.minaal@gmail.com">
+                      info.minaal@gmail.com
+                    </a>{" "}
+                    with the subject:{" "}
+                    <em>"Formal Complaint — [Your Name] — [Date]"</em>. Include
+                    the postal tracking reference. Minaal Publicity will
+                    acknowledge receipt by email once the posted letter is
+                    confirmed. This acknowledgement does not constitute
+                    admission of liability.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <p>
+              Concerns raised only by one channel (email alone, call alone, or
+              post alone) will not be treated as formally received. All matters
+              remain subject to Indian law and Rajkot jurisdiction.
+            </p>
+          </div>
+
+          <div className="terms-section">
+            <h2>17. Updates to This Policy</h2>
             <p>
               We may update this Privacy Policy from time to time without prior
               notice. Continued use of the website constitutes acceptance of any
@@ -203,7 +344,7 @@ const PrivacyPolicy = () => {
 
           <div className="terms-section terms-last-updated">
             <p>
-              <strong>Last Updated:</strong> March 2025 <br />
+              <strong>Last Updated:</strong> December 2026 <br />
               <strong>Effective Date:</strong> March 2025
             </p>
           </div>
