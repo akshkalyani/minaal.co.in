@@ -765,6 +765,32 @@
   border-left-style: dashed;
 }
 
+.ppt-slide-row--duplicate {
+  border-left-color: #c0392b;
+  background: #fff5f5;
+}
+.ppt-slide-row--duplicate .ppt-slide-row__info strong {
+  color: #c0392b;
+}
+
+.ppt-panel__dup-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 8px 12px 0;
+  padding: 9px 11px;
+  background: #fff5f5;
+  border: 1px solid #f5c6c6;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  color: #c0392b;
+  line-height: 1.45;
+}
+.ppt-panel__dup-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
 .ppt-slide-row__drag {
   color: var(--st-faint);
   font-size: 1rem;
@@ -1491,7 +1517,7 @@
 .ppt-preview__rate-box {
   position: absolute;
   left: 70%;
-  top: 68%;
+  top: 78%;
   width: 27%;
   height: 15%;
   background: var(--st-gold);
