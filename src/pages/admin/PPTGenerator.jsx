@@ -1004,6 +1004,7 @@ const PPTGenerator = () => {
   const draftRef = useRef(null);
   const excelRef = useRef(null);
   const exportRef = useRef(null);
+  const pdfRef = useRef(null);
   const saveRef = useRef(null);
   const importRef = useRef(null);
 
@@ -1011,6 +1012,7 @@ const PPTGenerator = () => {
 
   // Keep refs current each render
   exportRef.current = () => exportPPTX();
+  pdfRef.current = () => exportPDF();
   saveRef.current = () => saveDraft();
 
   // Lock parent scroll
@@ -1050,6 +1052,14 @@ const PPTGenerator = () => {
           onClick={() => importRef.current?.click()}
         >
           Open PPT
+        </button>
+        <button
+          className="st-btn st-btn--outline"
+          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
+          disabled={busy}
+          onClick={() => pdfRef.current?.()}
+        >
+          {busy ? "…" : "Save PDF"}
         </button>
         <button
           className="st-btn st-btn--gold"
@@ -1919,6 +1929,198 @@ const PPTGenerator = () => {
     } catch (err) {
       console.error(err);
       showToast("Export failed: " + err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ── PDF export ──────────────────────────────────────────────
+
+  const exportPDF = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { jsPDF } = await import("jspdf");
+
+      // Canvas at 1920×1080 (2× scale of 960×540pt slide)
+      const CW = 1920, CH = 1080;
+      const cpx = (p) => (p / 100) * CW;
+      const cpy = (p) => (p / 100) * CH;
+      // 1pt in PPTX = 2px on canvas (960pt slide → 1920px canvas)
+      const pt2px = 2;
+
+      // PDF page mm — same aspect as PPTX LAYOUT_WIDE (13.333" × 7.5")
+      const PDF_W = 338.67, PDF_H = 190.5;
+
+      const pdf = new jsPDF({ orientation: "l", unit: "mm", format: [PDF_W, PDF_H] });
+
+      const tplImg = await loadImage("/studio/slide-template.png");
+      const altTplImg = await loadImage("/studio/slide-template-alt.png");
+
+      const GOLD = "#D4900C";
+      const DARK = "#1a1a1a";
+      const GREY = "#888888";
+      const WHITE = "#ffffff";
+
+      const setFont = (ctx, size, weight = "normal") => {
+        ctx.font = `${weight} ${size}px Arial, Helvetica, sans-serif`;
+      };
+
+      // Word-wrap text into lines fitting maxWidth
+      const wrapLines = (ctx, text, maxWidth) => {
+        const words = (text || "").split(/\s+/);
+        const lines = [];
+        let cur = "";
+        for (const w of words) {
+          const test = cur ? cur + " " + w : w;
+          if (ctx.measureText(test).width > maxWidth && cur) {
+            lines.push(cur);
+            cur = w;
+          } else {
+            cur = test;
+          }
+        }
+        if (cur) lines.push(cur);
+        return lines;
+      };
+
+      const drawWrapped = (ctx, text, x, y, maxWidth, lineH, maxLines = 4) => {
+        const lines = wrapLines(ctx, text, maxWidth).slice(0, maxLines);
+        lines.forEach((l, i) => ctx.fillText(l, x, y + i * lineH));
+        return lines.length;
+      };
+
+      // Right-column info block (mirrors addInfo in PPTX export)
+      const drawInfo = (ctx, label, value, topPct, valFsPt) => {
+        const x = cpx(70), maxW = cpx(27);
+        setFont(ctx, 9 * pt2px, "bold");
+        ctx.fillStyle = GREY;
+        ctx.fillText(label.toUpperCase(), x, cpy(topPct + 3.5));
+
+        setFont(ctx, valFsPt * pt2px, "bold");
+        ctx.fillStyle = DARK;
+        const lh = valFsPt * pt2px * 1.3;
+        drawWrapped(ctx, value || "—", x, cpy(topPct + 8), maxW, lh);
+      };
+
+      for (let idx = 0; idx < slides.length; idx++) {
+        const s = slides[idx];
+        if (idx > 0) pdf.addPage([PDF_W, PDF_H], "l");
+
+        const c = document.createElement("canvas");
+        c.width = CW; c.height = CH;
+        const ctx = c.getContext("2d");
+
+        if (s.type === "regular") {
+          ctx.drawImage(tplImg, 0, 0, CW, CH);
+
+          // Photo
+          if (s.photo) {
+            const bw = Math.round(cpx(64.4)), bh = Math.round(cpy(73.5));
+            const pData = await renderPhotoToCanvas(s.photo, s.photoX, s.photoY, s.photoScale, bw, bh);
+            ctx.drawImage(await loadImage(pData), cpx(4), cpy(18), bw, bh);
+          }
+
+          // Title
+          setFont(ctx, 24 * pt2px, "bold");
+          ctx.fillStyle = DARK;
+          ctx.fillText(s.title || "", cpx(4.5), cpy(11));
+
+          // Right-column info
+          const sz = sizeStr(s);
+          if (s.rate) {
+            drawInfo(ctx, "Location / Landmark", s.address || "", 22, 14);
+            drawInfo(ctx, s.isKiosk ? "Kiosk Size" : "Hoarding Size", sz, 42, 16);
+            drawInfo(ctx, "Rate", s.rate, 57, 16);
+          } else {
+            drawInfo(ctx, "Location / Landmark", s.address || "", 32, 14);
+            drawInfo(ctx, s.isKiosk ? "Kiosk Size" : "Hoarding Size", sz, 55, 16);
+          }
+
+          // Special rate box
+          if (s.specialRate) {
+            ctx.fillStyle = "#E4A20F";
+            ctx.fillRect(cpx(70), cpy(78), cpx(27), cpy(15));
+            setFont(ctx, 8 * pt2px, "bold");
+            ctx.fillStyle = WHITE;
+            ctx.textAlign = "center";
+            ctx.fillText("SPECIAL RATE", cpx(70) + cpx(27) / 2, cpy(81.5));
+            setFont(ctx, 20 * pt2px, "bold");
+            ctx.fillText(s.specialRate, cpx(70) + cpx(27) / 2, cpy(90));
+            ctx.textAlign = "left";
+          }
+
+        } else if (s.type === "cover") {
+          ctx.drawImage(altTplImg, 0, 0, CW, CH);
+
+          setFont(ctx, 11 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
+          ctx.fillText("MEDIA PROPOSAL", cpx(5), cpy(34));
+
+          setFont(ctx, 42 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
+          ctx.fillText(s.title || proposal, cpx(5), cpy(53));
+
+          ctx.fillStyle = GOLD;
+          ctx.fillRect(cpx(5), cpy(63), cpx(11), cpy(0.6));
+
+          setFont(ctx, 10 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
+          ctx.fillText("PREPARED FOR", cpx(5), cpy(70));
+
+          if (s.clientName) {
+            setFont(ctx, 20 * pt2px, "normal");
+            ctx.fillStyle = GOLD;
+            ctx.fillText(s.clientName, cpx(5), cpy(78));
+          }
+
+          setFont(ctx, 12 * pt2px, "normal");
+          ctx.fillStyle = GOLD;
+          ctx.fillText("www.minaal.co.in", cpx(5), cpy(90));
+
+        } else if (s.type === "tnc") {
+          ctx.drawImage(altTplImg, 0, 0, CW, CH);
+
+          setFont(ctx, 22 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
+          ctx.fillText("Terms & Conditions", cpx(5), cpy(36));
+
+          const terms = (s.terms || TNC_ITEMS.join("\n")).split("\n").filter((t) => t.trim());
+          setFont(ctx, 12 * pt2px, "normal");
+          ctx.fillStyle = GOLD;
+          terms.slice(0, 10).forEach((item, i) => {
+            ctx.fillText(`${i + 1}.  ${item.trim()}`, cpx(5), cpy(43 + i * 5.5));
+          });
+
+        } else if (s.type === "thankyou") {
+          ctx.drawImage(altTplImg, 0, 0, CW, CH);
+
+          setFont(ctx, 64 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
+          ctx.fillText("Thank You", cpx(5), cpy(46));
+
+          setFont(ctx, 18 * pt2px, "normal");
+          ctx.fillStyle = GOLD;
+          ctx.fillText("Let's accelerate your brand.", cpx(5), cpy(53));
+
+          ctx.fillStyle = GOLD;
+          ctx.fillRect(cpx(5), cpy(59), cpx(10), cpy(0.6));
+
+          setFont(ctx, 18 * pt2px, "bold");
+          ctx.fillStyle = GOLD;
+          ctx.fillText("98250 76797", cpx(8), cpy(68));
+          ctx.fillText("info@minaal.co.in", cpx(8), cpy(75));
+          ctx.fillText("www.minaal.co.in", cpx(8), cpy(82));
+        }
+
+        pdf.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, PDF_W, PDF_H);
+      }
+
+      pdf.save(safeName(proposal) + ".pdf");
+      showToast("PDF saved.");
+    } catch (err) {
+      console.error(err);
+      showToast("PDF export failed: " + err.message);
     } finally {
       setBusy(false);
     }
