@@ -171,41 +171,6 @@ function loadBankDefaults() {
   return { ...DEFAULT_BANK };
 }
 
-const genInvoiceNo = (invoiceDate, clientName, clientGST, sequence) => {
-  if (!invoiceDate || !clientName.trim()) return "";
-
-  const serialNo = Number(sequence);
-
-  if (!Number.isInteger(serialNo) || serialNo < 1 || serialNo > 9999) {
-    return "";
-  }
-
-  // YYMMDD
-  const dateCode = invoiceDate.replace(/-/g, "").slice(2);
-
-  // First two initials of company name
-  const words = clientName
-    .toUpperCase()
-    .replace(/[^A-Z0-9 ]/g, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-
-  const clientCode = (
-    words.length >= 2
-      ? words[0][0] + words[1][0]
-      : (words[0] || "XX").slice(0, 2)
-  ).padEnd(2, "X");
-
-  // GST state code (00 for unregistered client)
-  const gstCode = /^\d{2}/.test(clientGST) ? clientGST.slice(0, 2) : "00";
-
-  // Four-digit sequential invoice number
-  const serial = String(serialNo).padStart(4, "0");
-
-  return `${dateCode}/${clientCode}${gstCode}/${serial}`;
-};
-
 const numberValue = (value) =>
   String(value ?? "").trim() === "" ? NaN : Number(value);
 const validItem = (item, media) =>
@@ -223,6 +188,163 @@ const validItem = (item, media) =>
       numberValue(item.duration) > 0));
 const isBlankItem = (item) =>
   !item.name.trim() && !item.detail.trim() && String(item.rate).trim() === "";
+
+// ── Automatic invoice numbering (browser-local, by financial year) ──
+// On first use of each FY in this browser, start at the configured next UNUSED
+// serial. Example: change 1 to 167 if serials 1–166 have already been issued.
+// This configuration never overrides an existing saved counter.
+const INITIAL_INVOICE_SEQUENCE_BY_FY = {
+  "2026-27": 1,
+};
+const INVOICE_SEQUENCE_PREFIX = "minaal.invoice.sequence.v1.";
+const MAX_INVOICE_SEQUENCE = 9999;
+
+function indiaDate(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const get = (type) => parts.find((part) => part.type === type)?.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+function invoiceFinancialYear(invoiceDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)) return "";
+  const [year, month, day] = invoiceDate.split("-").map(Number);
+  const parsed = new Date(invoiceDate + "T00:00:00Z");
+  if (
+    !Number.isFinite(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() + 1 !== month ||
+    parsed.getUTCDate() !== day
+  )
+    return "";
+  const start = month >= 4 ? year : year - 1;
+  return `${start}-${String(start + 1).slice(-2)}`;
+}
+
+function invoiceSequenceKey(invoiceDate) {
+  const fy = invoiceFinancialYear(invoiceDate);
+  if (!fy) throw new Error("Select a valid invoice date.");
+  return INVOICE_SEQUENCE_PREFIX + fy;
+}
+
+function readNextInvoiceSequence(invoiceDate) {
+  const fy = invoiceFinancialYear(invoiceDate);
+  const key = invoiceSequenceKey(invoiceDate);
+  let raw;
+  try {
+    raw = localStorage.getItem(key);
+  } catch {
+    throw new Error(
+      "Browser storage is unavailable. Enable it before issuing invoices.",
+    );
+  }
+  const initial = INITIAL_INVOICE_SEQUENCE_BY_FY[fy] ?? 1;
+  // 10000 is the deliberate exhaustion marker; never wrap to 0001.
+  if (raw !== null && !/^\d+$/.test(raw)) {
+    throw new Error(
+      "Saved invoice sequence is invalid. Check your invoice register before repairing it.",
+    );
+  }
+  const next = raw === null ? initial : Number(raw);
+  if (
+    !Number.isSafeInteger(next) ||
+    next < 1 ||
+    next > MAX_INVOICE_SEQUENCE + 1
+  ) {
+    throw new Error(
+      "Saved invoice sequence is invalid. Check your invoice register before repairing it.",
+    );
+  }
+  if (next > MAX_INVOICE_SEQUENCE) {
+    throw new Error("Invoice sequence exhausted for this financial year.");
+  }
+  return next;
+}
+
+// YYMMDD / two client initials + GST state code / four-digit FY serial.
+// e.g. 261226/UC22/0166 for UltraTech Cement, GST state 22, serial 166.
+function genInvoiceNo(invoiceDate, clientName, clientGST, sequence) {
+  if (
+    !invoiceFinancialYear(invoiceDate) ||
+    !clientName.trim() ||
+    !Number.isInteger(sequence) ||
+    sequence < 1 ||
+    sequence > MAX_INVOICE_SEQUENCE
+  ) {
+    return "";
+  }
+  const words = clientName.toUpperCase().match(/[A-Z0-9]+/g) || [];
+  const clientCode = (
+    words.length >= 2 ? words[0][0] + words[1][0] : (words[0] || "").slice(0, 2)
+  ).padEnd(2, "X");
+  const gst = String(clientGST || "")
+    .trim()
+    .toUpperCase();
+  const gstCode = /^\d{2}/.test(gst) ? gst.slice(0, 2) : "00";
+  const dateCode = invoiceDate.replace(/-/g, "").slice(2);
+  return `${dateCode}/${clientCode}${gstCode}/${String(sequence).padStart(4, "0")}`;
+}
+
+// Web Locks coordinate all tabs of this site in one browser profile.
+// Create the PDF first. Reserve its number durably BEFORE handing it to the
+// browser's download function; if storage fails, do not issue the invoice.
+const VALID_INVOICE_NUMBER = /^[A-Z0-9/-]{1,16}$/i;
+const AUTO_INVOICE_NUMBER = /^\d{6}\/[A-Z0-9]{2}\d{2}\/(\d{4})$/i;
+
+async function issueNumberedInvoice(
+  invoiceDate,
+  clientName,
+  clientGST,
+  renderPdf,
+  manualNumber = null,
+) {
+  const key = invoiceSequenceKey(invoiceDate);
+  if (!navigator.locks?.request) {
+    throw new Error(
+      "Use an up-to-date browser on HTTPS or localhost to generate invoices safely.",
+    );
+  }
+  return navigator.locks.request(key, async () => {
+    const next = readNextInvoiceSequence(invoiceDate);
+    const number =
+      manualNumber === null
+        ? genInvoiceNo(invoiceDate, clientName, clientGST, next)
+        : manualNumber.trim();
+    if (!number)
+      throw new Error(
+        "Enter the invoice number, client name and invoice date.",
+      );
+    if (!VALID_INVOICE_NUMBER.test(number)) {
+      throw new Error(
+        "Invoice number must be 1–16 letters, digits, slashes or hyphens.",
+      );
+    }
+    // If the user edits the serial in our generated format, track that serial
+    // too. Do not re-use a serial already passed in this browser's FY series.
+    const autoFormatMatch = number.match(AUTO_INVOICE_NUMBER);
+    const sequence = autoFormatMatch ? Number(autoFormatMatch[1]) : next;
+    if (sequence < next || sequence > MAX_INVOICE_SEQUENCE) {
+      throw new Error(
+        "That serial has already been passed in this financial year. Use serial " +
+          String(next).padStart(4, "0") +
+          " or higher.",
+      );
+    }
+    const bytes = await renderPdf(number);
+    try {
+      localStorage.setItem(key, String(sequence + 1));
+    } catch {
+      throw new Error(
+        "Could not save the invoice sequence. No invoice was issued.",
+      );
+    }
+    return { number, sequence, bytes };
+  });
+}
 
 // ── Collapsible invoice sections ────────────────────────────────
 // Keep open/closed independent of invoice inclusion. Checking an optional
@@ -799,6 +921,8 @@ const InvoiceGenerator = () => {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
   const generateRef = useRef(null);
+  const issuingRef = useRef(false);
+  const [lastIssued, setLastIssued] = useState(null);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -806,10 +930,31 @@ const InvoiceGenerator = () => {
   }, []);
 
   // Invoice fields
-  const [invoiceSequence, setInvoiceSequence] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [invoiceDate, setInvoiceDate] = useState(() => indiaDate());
+  // A revision update refreshes the displayed counter after generation or
+  // changes in another tab. Read the current value each render; no ESLint
+  // suppression or extra hooks configuration is needed.
+  const [, setSequenceRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setSequenceRevision((value) => value + 1);
+    const onStorage = (event) => {
+      if (event.key === null || event.key.startsWith(INVOICE_SEQUENCE_PREFIX))
+        refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const sequenceState = (() => {
+    try {
+      return { next: readNextInvoiceSequence(invoiceDate), error: "" };
+    } catch (error) {
+      return { next: null, error: error.message };
+    }
+  })();
   const [paymentDueDate, setPaymentDueDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 30);
@@ -819,6 +964,14 @@ const InvoiceGenerator = () => {
   const [clientName, setClientName] = useState("");
   const [clientAddress, setClientAddress] = useState("");
   const [clientGST, setClientGST] = useState("");
+  const [manualInvoiceNo, setManualInvoiceNo] = useState(null);
+  const autoInvoiceNo = genInvoiceNo(
+    invoiceDate,
+    clientName,
+    clientGST,
+    sequenceState.next,
+  );
+  const invoiceNo = manualInvoiceNo ?? autoInvoiceNo;
   const [clientState, setClientState] = useState("Gujarat (24)");
   const [placeOfSupply, setPlaceOfSupply] = useState("Gujarat (24)");
   const [reverseCharge, setReverseCharge] = useState("No");
@@ -827,12 +980,6 @@ const InvoiceGenerator = () => {
   // We only apply the returned values when the user explicitly clicks Prefill.
   const gstin = clientGST.trim().toUpperCase();
   const gstFormat = parseGSTIN(gstin);
-  const invoiceNo = genInvoiceNo(
-    invoiceDate,
-    clientName,
-    clientGST,
-    invoiceSequence,
-  );
   const isCEO = session?.role === "ceo";
   const [gstLookup, setGstLookup] = useState({ gstin: "", status: "idle" });
   const [gstRetry, setGstRetry] = useState(0);
@@ -912,7 +1059,6 @@ const InvoiceGenerator = () => {
   const [terms, setTerms] = useState(() => [...DEFAULT_TERMS]);
   const [minaalGST, setMinaalGST] = useState("24ADGPK1209E1Z6");
   const [bank, setBank] = useState(loadBankDefaults);
-
   const updateBank = (key, value) =>
     setBank((previous) => ({ ...previous, [key]: value }));
   const saveBankDefaults = () => {
@@ -947,7 +1093,7 @@ const InvoiceGenerator = () => {
     const discount = Number(globalDiscount === "" ? 0 : globalDiscount);
     const data = {
       invoiceNo: invoiceNo.trim() || "DRAFT",
-      invoiceDate: invoiceDate || new Date().toISOString().slice(0, 10),
+      invoiceDate: invoiceDate || indiaDate(),
       dueDate: paymentDueDate || undefined,
       supplier: {
         name: "Minaal Publicity",
@@ -1148,6 +1294,29 @@ const InvoiceGenerator = () => {
     if (!setNavSlot) return;
     setNavSlot(
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        {lastIssued && (
+          <button
+            type="button"
+            className="st-btn"
+            style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
+            disabled={busy}
+            title={
+              "Download " +
+              lastIssued.number +
+              " again without consuming another number"
+            }
+            onClick={() => {
+              try {
+                downloadInvoicePdf(lastIssued.bytes, lastIssued.number);
+                showToast("Re-downloaded " + lastIssued.number + ".");
+              } catch (error) {
+                showToast("Download failed: " + error.message);
+              }
+            }}
+          >
+            Re-download last
+          </button>
+        )}
         <button
           className="st-btn st-btn--gold"
           style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
@@ -1168,13 +1337,24 @@ const InvoiceGenerator = () => {
       </div>,
     );
     return () => setNavSlot(null);
-  }, [busy, setNavSlot]);
+  }, [busy, lastIssued, setNavSlot, showToast]);
 
   // ── PDF generation ───────────────────────────────────────────────
 
   async function generatePDF() {
+    if (issuingRef.current) return;
+    if (sequenceState.error) {
+      showToast(sequenceState.error);
+      return;
+    }
     if (!clientName.trim() || !invoiceNo.trim() || !invoiceDate) {
       showToast("Enter the client name, invoice number and invoice date.");
+      return;
+    }
+    if (!VALID_INVOICE_NUMBER.test(invoiceNo.trim())) {
+      showToast(
+        "Invoice number must be 1–16 letters, digits, slashes or hyphens.",
+      );
       return;
     }
     if (!minaalGST.trim() || !placeOfSupply.trim()) {
@@ -1219,15 +1399,48 @@ const InvoiceGenerator = () => {
       showToast("Complete all four terms, or uncheck Terms and conditions.");
       return;
     }
+    issuingRef.current = true;
     setBusy(true);
+    let issued = null;
     try {
-      const bytes = await generateInvoicePdf(await getLh(), draft.data);
-      downloadInvoicePdf(bytes, invoiceNo);
-      showToast("Invoice downloaded.");
+      issued = await issueNumberedInvoice(
+        invoiceDate,
+        clientName,
+        clientGST,
+        async (number) =>
+          generateInvoicePdf(await getLh(), {
+            ...draft.data,
+            invoiceNo: number,
+          }),
+        manualInvoiceNo,
+      );
+      setLastIssued(issued);
+      // A manual number is a one-invoice override. Return to automatic
+      // numbering for the next new invoice.
+      setManualInvoiceNo(null);
+      // Update the preview to display the next available invoice number.
+      setSequenceRevision((value) => value + 1);
+      downloadInvoicePdf(issued.bytes, issued.number);
+      showToast(
+        "Invoice " +
+          issued.number +
+          " generated. Next serial: " +
+          (issued.sequence < MAX_INVOICE_SEQUENCE
+            ? String(issued.sequence + 1).padStart(4, "0")
+            : "exhausted") +
+          ".",
+      );
     } catch (err) {
       console.error(err);
-      showToast("PDF generation failed: " + err.message);
+      if (issued) {
+        showToast(
+          "Invoice " + issued.number + " was issued. Use Re-download last.",
+        );
+      } else {
+        showToast("PDF generation failed: " + err.message);
+      }
     } finally {
+      issuingRef.current = false;
       setBusy(false);
     }
   }
@@ -1506,29 +1719,58 @@ const InvoiceGenerator = () => {
                   </label>
                   <input
                     className="st-field__input"
-                    type="number"
-                    min="1"
-                    max="9999"
-                    step="1"
-                    placeholder="Enter next serial number"
-                    value={invoiceSequence}
-                    onChange={(e) => setInvoiceSequence(e.target.value)}
-                  />
-                </div>
-
-                <div className="inv-field">
-                  <label className="inv-label">Invoice number</label>
-
-                  <input
-                    className="st-field__input"
+                    style={{ fontSize: 12, minHeight: 34, padding: "7px 8px" }}
                     value={invoiceNo}
-                    placeholder="Automatically generated"
-                    readOnly
-                    style={{
-                      fontWeight: 600,
-                      letterSpacing: "0.5px",
-                    }}
+                    placeholder="Auto-generated from client and date"
+                    maxLength={16}
+                    disabled={busy}
+                    onChange={(e) => setManualInvoiceNo(e.target.value)}
+                    aria-label="Invoice number"
+                    aria-invalid={Boolean(
+                      invoiceNo && !VALID_INVOICE_NUMBER.test(invoiceNo.trim()),
+                    )}
                   />
+                  {manualInvoiceNo !== null && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                      }}
+                    >
+                      <span style={{ fontSize: 11, color: "#777" }}>
+                        Manual override
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setManualInvoiceNo(null)}
+                        style={{
+                          background: "none",
+                          border: 0,
+                          padding: 0,
+                          color: "#9b6c00",
+                          fontSize: 11,
+                          textDecoration: "underline",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Use auto number
+                      </button>
+                    </div>
+                  )}
+                  {sequenceState.error ? (
+                    <span style={{ fontSize: 11, color: "#b42318" }}>
+                      {sequenceState.error}
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 11, color: "#777" }}>
+                      FY {invoiceFinancialYear(invoiceDate)} · Next serial{" "}
+                      {String(sequenceState.next).padStart(4, "0")} · Saved in
+                      this browser
+                    </span>
+                  )}
                 </div>
                 <div className="inv-field">
                   <label className="inv-label">PO / work order reference</label>
