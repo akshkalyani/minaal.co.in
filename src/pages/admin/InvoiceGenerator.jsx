@@ -4,6 +4,113 @@ import { getSession } from "../../admin/auth";
 import { useNavActions } from "../../admin/NavActionsContext";
 import { generateInvoicePdf, downloadInvoicePdf } from "./invoicePdf";
 
+// ── GST state-code map ───────────────────────────────────────────
+const GST_STATES = {
+  "01": "Jammu & Kashmir",
+  "02": "Himachal Pradesh",
+  "03": "Punjab",
+  "04": "Chandigarh",
+  "05": "Uttarakhand",
+  "06": "Haryana",
+  "07": "Delhi",
+  "08": "Rajasthan",
+  "09": "Uttar Pradesh",
+  10: "Bihar",
+  11: "Sikkim",
+  12: "Arunachal Pradesh",
+  13: "Nagaland",
+  14: "Manipur",
+  15: "Mizoram",
+  16: "Tripura",
+  17: "Meghalaya",
+  18: "Assam",
+  19: "West Bengal",
+  20: "Jharkhand",
+  21: "Odisha",
+  22: "Chhattisgarh",
+  23: "Madhya Pradesh",
+  24: "Gujarat",
+  25: "Daman & Diu",
+  26: "Dadra & Nagar Haveli",
+  27: "Maharashtra",
+  28: "Andhra Pradesh",
+  29: "Karnataka",
+  30: "Goa",
+  31: "Lakshadweep",
+  32: "Kerala",
+  33: "Tamil Nadu",
+  34: "Puducherry",
+  35: "Andaman & Nicobar",
+  36: "Telangana",
+  37: "Andhra Pradesh (New)",
+  38: "Ladakh",
+  97: "Other Territory",
+  99: "Centre Jurisdiction",
+};
+
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const GST_LOOKUP_TTL = 15 * 60 * 1000;
+
+function parseGSTIN(raw) {
+  const g = (raw || "").trim().toUpperCase();
+  if (!GSTIN_RE.test(g)) return { valid: false };
+  let total = 0;
+  for (let i = 0; i < 14; i++) {
+    const n = GSTIN_CHARS.indexOf(g[i]) * (i % 2 ? 2 : 1);
+    total += Math.floor(n / 36) + (n % 36);
+  }
+  if (GSTIN_CHARS[(36 - (total % 36)) % 36] !== g[14]) return { valid: false };
+  const stateCode = g.slice(0, 2);
+  return {
+    valid: true,
+    stateCode,
+    stateName: GST_STATES[stateCode] || "",
+  };
+}
+
+let gstAccessPassword = "";
+
+async function lookupGSTClient(gstin, _token, signal) {
+  const makeRequest = () =>
+    fetch(`/api/gst/verify?gstin=${encodeURIComponent(gstin)}`, {
+      headers: gstAccessPassword ? { "x-gst-access": gstAccessPassword } : {},
+      credentials: "same-origin",
+      signal,
+    });
+
+  let response = await makeRequest();
+
+  if (response.status === 401) {
+    gstAccessPassword = "";
+
+    const password = window.prompt("Enter your GST lookup access password");
+
+    if (!password) {
+      throw new Error("GST lookup authorization required.");
+    }
+
+    gstAccessPassword = password;
+    response = await makeRequest();
+
+    if (response.status === 401) {
+      gstAccessPassword = "";
+    }
+  }
+
+  const body = await response.json().catch(() => null);
+
+  if (!response.ok || body?.success !== true) {
+    throw new Error(body?.error || "GST lookup failed.");
+  }
+
+  if (body?.client?.gstin !== gstin || !body.client.legalName) {
+    throw new Error("Invalid GST response.");
+  }
+
+  return body;
+}
+
 // ── Helpers ──────────────────────────────────────────────────────
 
 let _mid = 1,
@@ -828,6 +935,77 @@ const InvoiceGenerator = () => {
   const [placeOfSupply, setPlaceOfSupply] = useState("Gujarat (24)");
   const [reverseCharge, setReverseCharge] = useState("No");
 
+  // GST registration lookup: a complete checksum-valid number triggers search.
+  // We only apply the returned values when the user explicitly clicks Prefill.
+  const gstin = clientGST.trim().toUpperCase();
+  const gstFormat = parseGSTIN(gstin);
+  const gstToken = session?.accessToken || session?.token || "";
+  const isCEO = session?.role === "ceo";
+  const [gstLookup, setGstLookup] = useState({ gstin: "", status: "idle" });
+  const [gstRetry, setGstRetry] = useState(0);
+  const [lastPrefilledGST, setLastPrefilledGST] = useState("");
+  const gstCache = useRef(new Map());
+  const activeLookup =
+    gstLookup.gstin === gstin ? gstLookup : { status: "idle" };
+  const gstClient =
+    activeLookup.status === "ready" ? activeLookup.result.client : null;
+  const gstReady = Boolean(
+    gstClient && gstFormat.valid && gstClient.gstin === gstin,
+  );
+
+  useEffect(() => {
+    if (!isCEO || !parseGSTIN(gstin).valid) return;
+    const cached = gstCache.current.get(gstin);
+    if (cached && Date.now() - cached.at < GST_LOOKUP_TTL) {
+      setGstLookup({ gstin, status: "ready", result: cached.result });
+      return;
+    }
+    let current = true;
+    const controller = new AbortController();
+    setGstLookup({ gstin, status: "loading" });
+    const timer = setTimeout(async () => {
+      try {
+        const result = await lookupGSTClient(
+          gstin,
+          gstToken,
+          controller.signal,
+        );
+        if (!current) return;
+        gstCache.current.set(gstin, { at: Date.now(), result });
+        setGstLookup({ gstin, status: "ready", result });
+      } catch (err) {
+        if (!current || err.name === "AbortError") return;
+        setGstLookup({ gstin, status: "error", message: err.message });
+      }
+    }, 650);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [gstin, gstRetry, gstToken, isCEO]);
+
+  const retryGST = () => {
+    gstCache.current.delete(gstin);
+    setGstRetry((value) => value + 1);
+  };
+
+  const prefillGST = () => {
+    if (!gstReady) return;
+    setClientName(gstClient.legalName);
+    // If the provider omitted the registered address, preserve manual input.
+    if (gstClient.address) setClientAddress(gstClient.address);
+    const stateName = gstClient.state || gstFormat.stateName;
+    if (stateName) setClientState(stateName + " (" + gstFormat.stateCode + ")");
+    setLastPrefilledGST(gstin);
+    // Place of supply and GST mode are separate billing decisions.
+    showToast(
+      gstClient.address
+        ? "Client details prefilled. Review address and place of supply."
+        : "Client details prefilled. Enter the missing billing address.",
+    );
+  };
+
   // Campaign
   const [campaignFrom, setCampaignFrom] = useState("");
   const [campaignTo, setCampaignTo] = useState("");
@@ -1181,7 +1359,206 @@ const InvoiceGenerator = () => {
             </div>
             <div className="inv-card-body">
               <div className="inv-2col">
-                <div className="inv-field">
+                <div className="inv-field inv-span">
+                  <label className="inv-label" htmlFor="client-gstin">
+                    Client GSTIN
+                  </label>
+                  <div
+                    style={{ display: "flex", alignItems: "stretch", gap: 8 }}
+                  >
+                    <input
+                      id="client-gstin"
+                      className="st-field__input"
+                      style={{
+                        fontSize: 12,
+                        minHeight: 34,
+                        padding: "7px 8px",
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                      placeholder="Enter 15-character GSTIN"
+                      maxLength={15}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={clientGST}
+                      onChange={(e) =>
+                        setClientGST(
+                          e.target.value.replace(/\s/g, "").toUpperCase(),
+                        )
+                      }
+                      aria-invalid={gstin.length === 15 && !gstFormat.valid}
+                    />
+                    <button
+                      type="button"
+                      className="st-btn st-btn--gold"
+                      style={{
+                        padding: "6px 12px",
+                        fontSize: 12,
+                        whiteSpace: "nowrap",
+                      }}
+                      disabled={!gstReady}
+                      onClick={prefillGST}
+                    >
+                      {gstFormat.valid &&
+                      (activeLookup.status === "loading" ||
+                        activeLookup.status === "idle")
+                        ? "Looking up…"
+                        : "Prefill details"}
+                    </button>
+                  </div>
+                  <div
+                    aria-live="polite"
+                    style={{ fontSize: 11, lineHeight: 1.5, marginTop: 5 }}
+                  >
+                    {!gstin && (
+                      <span style={{ color: "#777" }}>
+                        Enter a GSTIN to retrieve registered business details,
+                        or fill in the client manually.
+                      </span>
+                    )}
+                    {gstin.length > 0 && gstin.length < 15 && (
+                      <span style={{ color: "#777" }}>
+                        GSTIN: {gstin.length}/15 characters
+                      </span>
+                    )}
+                    {gstin.length === 15 && !gstFormat.valid && (
+                      <span style={{ color: "#b42318" }}>
+                        Invalid GSTIN format or checksum. Please check the
+                        number.
+                      </span>
+                    )}
+                    {gstFormat.valid &&
+                      (activeLookup.status === "loading" ||
+                        activeLookup.status === "idle") && (
+                        <span style={{ color: "#777" }}>
+                          Checking registration and postal details…
+                        </span>
+                      )}
+                    {activeLookup.status === "error" && gstFormat.valid && (
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: 8,
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span style={{ color: "#b42318" }}>
+                          {activeLookup.message}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={retryGST}
+                          style={{
+                            border: 0,
+                            background: "transparent",
+                            color: "#a66b00",
+                            cursor: "pointer",
+                            textDecoration: "underline",
+                            fontSize: 11,
+                          }}
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {gstReady && (
+                    <div
+                      style={{
+                        border: "1px solid #eadfc6",
+                        background: "#fffcf6",
+                        borderRadius: 6,
+                        padding: 10,
+                        marginTop: 5,
+                        fontSize: 12,
+                        lineHeight: 1.55,
+                        color: "#333",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "baseline",
+                          gap: 8,
+                        }}
+                      >
+                        <strong>{gstClient.legalName}</strong>
+                        <strong
+                          style={{
+                            color:
+                              gstClient.registrationStatus.toLowerCase() ===
+                              "active"
+                                ? "#147445"
+                                : "#b42318",
+                            fontSize: 11,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {gstClient.registrationStatus || "Status unknown"}
+                        </strong>
+                      </div>
+                      {gstClient.tradeName &&
+                        gstClient.tradeName !== gstClient.legalName && (
+                          <div>Trade name: {gstClient.tradeName}</div>
+                        )}
+                      {gstClient.address && <div>{gstClient.address}</div>}
+                      <div style={{ color: "#666", fontSize: 11 }}>
+                        {[
+                          gstClient.district,
+                          gstClient.state
+                            ? gstClient.state + " (" + gstClient.stateCode + ")"
+                            : gstClient.stateCode,
+                          gstClient.pincode,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                      <div
+                        style={{ color: "#777", fontSize: 11, marginTop: 4 }}
+                      >
+                        {gstClient.postalStatus === "matched"
+                          ? "PIN details found"
+                          : gstClient.postalStatus === "conflict"
+                            ? "Postal state differs from GST registration. Review address."
+                            : gstClient.postalStatus === "unavailable"
+                              ? "Postal lookup unavailable; GST address retained."
+                              : "No PIN returned; review the billing address."}
+                        {gstClient.lastUpdated
+                          ? " · GST data updated " + gstClient.lastUpdated
+                          : ""}
+                        {activeLookup.result.providerCached ||
+                        activeLookup.result.appCached
+                          ? " · Cached result"
+                          : ""}
+                      </div>
+                      {gstClient.registrationStatus.toLowerCase() !==
+                        "active" && (
+                        <div style={{ color: "#b42318" }}>
+                          Review registration status before issuing this
+                          invoice.
+                        </div>
+                      )}
+                      {!gstClient.address && (
+                        <div style={{ color: "#b42318" }}>
+                          No registered street address returned. Enter the
+                          correct billing address manually.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {lastPrefilledGST && lastPrefilledGST !== gstin && (
+                    <div
+                      style={{ color: "#a66b00", fontSize: 11, marginTop: 5 }}
+                    >
+                      GSTIN changed after prefill. Review the existing name,
+                      address and state before issuing the invoice.
+                    </div>
+                  )}
+                </div>
+                <div className="inv-field inv-span">
                   <label className="inv-label">
                     Client / company name{" "}
                     <span style={{ color: "#b77d00" }}>*</span>
@@ -1192,17 +1569,6 @@ const InvoiceGenerator = () => {
                     placeholder="Enter client name"
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
-                  />
-                </div>
-                <div className="inv-field">
-                  <label className="inv-label">Client GSTIN</label>
-                  <input
-                    className="st-field__input"
-                    style={{ fontSize: 12, minHeight: 34, padding: "7px 8px" }}
-                    placeholder="15-character GSTIN"
-                    maxLength={15}
-                    value={clientGST}
-                    onChange={(e) => setClientGST(e.target.value.toUpperCase())}
                   />
                 </div>
                 <div className="inv-field inv-span">
@@ -1235,6 +1601,12 @@ const InvoiceGenerator = () => {
                     value={placeOfSupply}
                     onChange={(e) => setPlaceOfSupply(e.target.value)}
                   />
+                  {gstReady && (
+                    <span style={{ fontSize: 11, color: "#777" }}>
+                      Confirm place of supply and GST mode separately from the
+                      registered client state.
+                    </span>
+                  )}
                 </div>
                 <div className="inv-field">
                   <label className="inv-label">
