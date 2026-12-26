@@ -2,12 +2,14 @@ import {
   createLookupService,
   LookupError
 } from "../../server/gstLookup.mjs";
+import { requireAuth } from "../_lib/requireAuth.mjs";
 
 const lookup = createLookupService({
   apiKey: process.env.RAPIDAPI_KEY?.trim()
 });
 
 export default async function handler(req, res) {
+  if (!(await requireAuth(req, res, ["ceo"]))) return;
   res.setHeader("Cache-Control", "private, no-store");
 
   if (req.method !== "GET") {
