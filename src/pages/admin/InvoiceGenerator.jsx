@@ -69,34 +69,14 @@ function parseGSTIN(raw) {
   };
 }
 
-let gstAccessPassword = "";
-
 async function lookupGSTClient(gstin, _token, signal) {
-  const makeRequest = () =>
-    fetch(`/api/gst/verify?gstin=${encodeURIComponent(gstin)}`, {
-      headers: gstAccessPassword ? { "x-gst-access": gstAccessPassword } : {},
-      credentials: "same-origin",
+  const response = await fetch(
+    `/api/gst/verify?gstin=${encodeURIComponent(gstin)}`,
+    {
+      method: "GET",
       signal,
-    });
-
-  let response = await makeRequest();
-
-  if (response.status === 401) {
-    gstAccessPassword = "";
-
-    const password = window.prompt("Enter your GST lookup access password");
-
-    if (!password) {
-      throw new Error("GST lookup authorization required.");
-    }
-
-    gstAccessPassword = password;
-    response = await makeRequest();
-
-    if (response.status === 401) {
-      gstAccessPassword = "";
-    }
-  }
+    },
+  );
 
   const body = await response.json().catch(() => null);
 
