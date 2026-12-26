@@ -171,6 +171,41 @@ function loadBankDefaults() {
   return { ...DEFAULT_BANK };
 }
 
+const genInvoiceNo = (invoiceDate, clientName, clientGST, sequence) => {
+  if (!invoiceDate || !clientName.trim()) return "";
+
+  const serialNo = Number(sequence);
+
+  if (!Number.isInteger(serialNo) || serialNo < 1 || serialNo > 9999) {
+    return "";
+  }
+
+  // YYMMDD
+  const dateCode = invoiceDate.replace(/-/g, "").slice(2);
+
+  // First two initials of company name
+  const words = clientName
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const clientCode = (
+    words.length >= 2
+      ? words[0][0] + words[1][0]
+      : (words[0] || "XX").slice(0, 2)
+  ).padEnd(2, "X");
+
+  // GST state code (00 for unregistered client)
+  const gstCode = /^\d{2}/.test(clientGST) ? clientGST.slice(0, 2) : "00";
+
+  // Four-digit sequential invoice number
+  const serial = String(serialNo).padStart(4, "0");
+
+  return `${dateCode}/${clientCode}${gstCode}/${serial}`;
+};
+
 const numberValue = (value) =>
   String(value ?? "").trim() === "" ? NaN : Number(value);
 const validItem = (item, media) =>
@@ -188,12 +223,6 @@ const validItem = (item, media) =>
       numberValue(item.duration) > 0));
 const isBlankItem = (item) =>
   !item.name.trim() && !item.detail.trim() && String(item.rate).trim() === "";
-
-const genInvoiceNo = () => {
-  const d = new Date();
-  const fy = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
-  return `MIN/${String(fy).slice(-2)}-${String(fy + 1).slice(-2)}/${String(Math.floor(Math.random() * 900) + 100)}`;
-};
 
 // ── Collapsible invoice sections ────────────────────────────────
 // Keep open/closed independent of invoice inclusion. Checking an optional
@@ -777,7 +806,7 @@ const InvoiceGenerator = () => {
   }, []);
 
   // Invoice fields
-  const [invoiceNo, setInvoiceNo] = useState(genInvoiceNo);
+  const [invoiceSequence, setInvoiceSequence] = useState("");
   const [invoiceDate, setInvoiceDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
@@ -798,6 +827,12 @@ const InvoiceGenerator = () => {
   // We only apply the returned values when the user explicitly clicks Prefill.
   const gstin = clientGST.trim().toUpperCase();
   const gstFormat = parseGSTIN(gstin);
+  const invoiceNo = genInvoiceNo(
+    invoiceDate,
+    clientName,
+    clientGST,
+    invoiceSequence,
+  );
   const isCEO = session?.role === "ceo";
   const [gstLookup, setGstLookup] = useState({ gstin: "", status: "idle" });
   const [gstRetry, setGstRetry] = useState(0);
@@ -877,6 +912,7 @@ const InvoiceGenerator = () => {
   const [terms, setTerms] = useState(() => [...DEFAULT_TERMS]);
   const [minaalGST, setMinaalGST] = useState("24ADGPK1209E1Z6");
   const [bank, setBank] = useState(loadBankDefaults);
+
   const updateBank = (key, value) =>
     setBank((previous) => ({ ...previous, [key]: value }));
   const saveBankDefaults = () => {
@@ -1470,10 +1506,28 @@ const InvoiceGenerator = () => {
                   </label>
                   <input
                     className="st-field__input"
-                    style={{ fontSize: 12, minHeight: 34, padding: "7px 8px" }}
-                    maxLength={16}
+                    type="number"
+                    min="1"
+                    max="9999"
+                    step="1"
+                    placeholder="Enter next serial number"
+                    value={invoiceSequence}
+                    onChange={(e) => setInvoiceSequence(e.target.value)}
+                  />
+                </div>
+
+                <div className="inv-field">
+                  <label className="inv-label">Invoice number</label>
+
+                  <input
+                    className="st-field__input"
                     value={invoiceNo}
-                    onChange={(e) => setInvoiceNo(e.target.value)}
+                    placeholder="Automatically generated"
+                    readOnly
+                    style={{
+                      fontWeight: 600,
+                      letterSpacing: "0.5px",
+                    }}
                   />
                 </div>
                 <div className="inv-field">
