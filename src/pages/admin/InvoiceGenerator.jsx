@@ -1,8 +1,19 @@
-import React, { useState, useCallback, useEffect, useRef } from "react";
+import React, {
+  useState,
+  useCallback,
+  useEffect,
+  useRef,
+  useMemo,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { getSession } from "../../admin/auth";
 import { useNavActions } from "../../admin/NavActionsContext";
-import { generateInvoicePdf, downloadInvoicePdf } from "./invoicePdf";
+import {
+  generateInvoicePdf,
+  downloadInvoicePdf,
+  calculateInvoice,
+} from "./invoicePdf";
+import { SITE_LIST } from "./PPTGenerator";
 
 // ── GST state-code map ───────────────────────────────────────────
 const GST_STATES = {
@@ -69,7 +80,7 @@ function parseGSTIN(raw) {
   };
 }
 
-async function lookupGSTClient(gstin, _token, signal) {
+async function lookupGSTClient(gstin, signal) {
   const response = await fetch(
     `/api/gst/verify?gstin=${encodeURIComponent(gstin)}`,
     {
@@ -99,7 +110,6 @@ const newMediaItem = () => ({
   id: _mid++,
   name: "",
   detail: "",
-  sac: "998366",
   qty: "1",
   duration: "1",
   unit: "month",
@@ -110,7 +120,6 @@ const newProdItem = () => ({
   id: _pid++,
   name: "",
   detail: "",
-  sac: "",
   qty: "1",
   unit: "job",
   rate: "",
@@ -122,525 +131,542 @@ const parseAmt = (s) => {
   return parseFloat(String(s).replace(/[^0-9.]/g, "")) || 0;
 };
 
-const fmtINR = (n) => {
-  if (isNaN(n) || n === null) return "0";
-  return Math.round(n).toLocaleString("en-IN");
-};
-
-const fmtRs = (n) => `Rs. ${fmtINR(n)}`;
-const fmtRsDec = (n) => `Rs. ${fmtINR(n)}.00`;
 const fmtMoney = (n) =>
-  `₹${Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const fmtDate = (s) => {
-  if (!s) return "—";
-  return new Date(s + "T12:00:00").toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+const DEFAULT_SAC = "998366";
+const DEFAULT_TERMS = [
+  "Payment is due by the invoice due date. Quote the invoice number in your payment reference.",
+  "Creative, printing and mounting charges are separate if agreed in the work order.",
+  "Campaign and cancellation terms are governed by the accepted booking / work order.",
+  "Subject to Rajkot jurisdiction.",
+];
+const DEFAULT_BANK = {
+  beneficiary: "Minaal Publicity",
+  bankName: "[Bank / branch]",
+  accountNo: "[Account number]",
+  ifsc: "[IFSC code]",
 };
-
-const ONES = [
-  "",
-  "One",
-  "Two",
-  "Three",
-  "Four",
-  "Five",
-  "Six",
-  "Seven",
-  "Eight",
-  "Nine",
-  "Ten",
-  "Eleven",
-  "Twelve",
-  "Thirteen",
-  "Fourteen",
-  "Fifteen",
-  "Sixteen",
-  "Seventeen",
-  "Eighteen",
-  "Nineteen",
-];
-const TENS = [
-  "",
-  "",
-  "Twenty",
-  "Thirty",
-  "Forty",
-  "Fifty",
-  "Sixty",
-  "Seventy",
-  "Eighty",
-  "Ninety",
-];
-
-function numToWords(n) {
-  n = Math.floor(n);
-  if (n === 0) return "Zero";
-  if (n < 20) return ONES[n];
-  if (n < 100)
-    return TENS[Math.floor(n / 10)] + (n % 10 ? " " + ONES[n % 10] : "");
-  if (n < 1000)
-    return (
-      ONES[Math.floor(n / 100)] +
-      " Hundred" +
-      (n % 100 ? " " + numToWords(n % 100) : "")
-    );
-  if (n < 100000)
-    return (
-      numToWords(Math.floor(n / 1000)) +
-      " Thousand" +
-      (n % 1000 ? " " + numToWords(n % 1000) : "")
-    );
-  if (n < 10000000)
-    return (
-      numToWords(Math.floor(n / 100000)) +
-      " Lakh" +
-      (n % 100000 ? " " + numToWords(n % 100000) : "")
-    );
-  return (
-    numToWords(Math.floor(n / 10000000)) +
-    " Crore" +
-    (n % 10000000 ? " " + numToWords(n % 10000000) : "")
-  );
+const BANK_STORAGE_KEY = "minaal.invoice.bank-defaults.v1";
+const isBankPlaceholder = (value) =>
+  !String(value || "").trim() || /^\[.*\]$/.test(String(value).trim());
+const bankComplete = (bank) =>
+  Object.values(bank).every((value) => !isBankPlaceholder(value));
+function loadBankDefaults() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(BANK_STORAGE_KEY) || "null");
+    if (saved && typeof saved === "object") {
+      return Object.fromEntries(
+        Object.keys(DEFAULT_BANK).map((key) => [
+          key,
+          typeof saved[key] === "string" && saved[key].trim()
+            ? saved[key]
+            : DEFAULT_BANK[key],
+        ]),
+      );
+    }
+  } catch {
+    /* localStorage may be unavailable */
+  }
+  return { ...DEFAULT_BANK };
 }
 
-const amountInWords = (n) => {
-  const r = Math.floor(n),
-    p = Math.round((n - r) * 100);
-  return (
-    "Indian Rupees " +
-    numToWords(r) +
-    (p > 0 ? " and " + numToWords(p) + " Paise" : "") +
-    " Only."
-  );
+const numberValue = (value) =>
+  String(value ?? "").trim() === "" ? NaN : Number(value);
+const validItem = (item, media) =>
+  item.name.trim() !== "" &&
+  Number.isFinite(numberValue(item.rate)) &&
+  numberValue(item.rate) >= 0 &&
+  Number.isFinite(numberValue(item.qty)) &&
+  numberValue(item.qty) > 0 &&
+  Number.isFinite(numberValue(item.gst)) &&
+  numberValue(item.gst) >= 0 &&
+  numberValue(item.gst) <= 100 &&
+  (!media ||
+    item.unit === "fixed" ||
+    (Number.isFinite(numberValue(item.duration)) &&
+      numberValue(item.duration) > 0));
+const isBlankItem = (item) =>
+  !item.name.trim() && !item.detail.trim() && String(item.rate).trim() === "";
+
+// ── Automatic invoice numbering (browser-local, by financial year) ──
+// On first use of each FY in this browser, start at the configured next UNUSED
+// serial. Example: change 1 to 167 if serials 1–166 have already been issued.
+// This configuration never overrides an existing saved counter.
+const INITIAL_INVOICE_SEQUENCE_BY_FY = {
+  "2026-27": 1,
 };
+const INVOICE_SEQUENCE_PREFIX = "minaal.invoice.sequence.v1.";
+const MAX_INVOICE_SEQUENCE = 9999;
 
-const DEFAULT_TERMS =
-  "Creative, printing and mounting charges are separate if agreed in the work order.\nCampaign and cancellation terms are governed by the accepted booking / work order.\nSubject to Rajkot jurisdiction.";
+function indiaDate(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const get = (type) => parts.find((part) => part.type === type)?.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
 
-const DEFAULT_PAYMENT_TERMS =
-  "Net 30 days from invoice date.\nMention invoice number in payment reference.";
+function invoiceFinancialYear(invoiceDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(invoiceDate)) return "";
+  const [year, month, day] = invoiceDate.split("-").map(Number);
+  const parsed = new Date(invoiceDate + "T00:00:00Z");
+  if (
+    !Number.isFinite(parsed.getTime()) ||
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() + 1 !== month ||
+    parsed.getUTCDate() !== day
+  )
+    return "";
+  const start = month >= 4 ? year : year - 1;
+  return `${start}-${String(start + 1).slice(-2)}`;
+}
 
-const genInvoiceNo = () => {
-  const d = new Date();
-  const fy = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
-  return `MIN/${String(fy).slice(-2)}-${String(fy + 1).slice(-2)}/${String(Math.floor(Math.random() * 900) + 100)}`;
-};
+function invoiceSequenceKey(invoiceDate) {
+  const fy = invoiceFinancialYear(invoiceDate);
+  if (!fy) throw new Error("Select a valid invoice date.");
+  return INVOICE_SEQUENCE_PREFIX + fy;
+}
 
-// ── InvoicePaper ─────────────────────────────────────────────────
-
-const InvoicePaper = ({
-  isMini,
-  invoiceNo,
-  invoiceDate,
-  paymentDueDate,
-  poNumber,
-  clientName,
-  clientAddress,
-  clientGST,
-  clientState,
-  minaalGST,
-  campaignFrom,
-  campaignTo,
-  campaignRef,
-  gstMode,
-  mediaItems,
-  productionItems,
-  mediaSubtotal,
-  productionSubtotal,
-  gross,
-  discount,
-  taxable,
-  cgst,
-  sgst,
-  igst,
-  grandTotal,
-  paymentTerms,
-  bankBeneficiary,
-  bankName,
-  bankAccount,
-  bankIFSC,
-  terms,
-}) => {
-  const s = isMini
-    ? { fs: "8px", hfs: "12px", lfs: "7px", p: "10px", th: "#fff4d0" }
-    : { fs: "11px", hfs: "20px", lfs: "9px", p: "23px", th: "#fff4d0" };
-
-  const moneyRow = (label, value, bold) => (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        gap: 10,
-        padding: isMini ? "2px 0" : "4px 0",
-        maxWidth: "74%",
-        marginLeft: "auto",
-      }}
-    >
-      <span
-        style={{
-          color: bold ? "#202329" : "#777e88",
-          fontWeight: bold ? 650 : 400,
-        }}
-      >
-        {label}
-      </span>
-      <b
-        style={{
-          fontVariantNumeric: "tabular-nums",
-          color: bold ? "#202329" : "#777e88",
-          fontWeight: bold ? 700 : 600,
-          whiteSpace: "nowrap",
-        }}
-      >
-        {value}
-      </b>
-    </div>
-  );
-
-  const tableSection = (items, label, isMedia) => {
-    if (!items.length) return null;
-    return (
-      <>
-        <div
-          style={{
-            fontWeight: 750,
-            fontSize: isMini ? "7.5px" : "11px",
-            margin: isMini ? "6px 0 3px" : "12px 0 5px",
-          }}
-        >
-          {label}
-        </div>
-        <table
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            fontSize: isMini ? "7.2px" : "10px",
-            tableLayout: "fixed",
-          }}
-        >
-          <thead>
-            <tr style={{ background: s.th }}>
-              <th
-                style={{
-                  textAlign: "left",
-                  padding: isMini ? "5px 3px" : "7px 4px",
-                  fontSize: isMini ? "6.7px" : "9px",
-                  width: "38%",
-                }}
-              >
-                Description
-              </th>
-              {!isMini && (
-                <th
-                  style={{ padding: "7px 4px", fontSize: "9px", width: "12%" }}
-                >
-                  SAC
-                </th>
-              )}
-              {!isMini && (
-                <th
-                  style={{ padding: "7px 4px", fontSize: "9px", width: "16%" }}
-                >
-                  Rate
-                </th>
-              )}
-              <th
-                style={{
-                  padding: isMini ? "5px 3px" : "7px 4px",
-                  fontSize: isMini ? "6.7px" : "9px",
-                  width: isMini ? "30%" : "18%",
-                }}
-              >
-                Qty / unit
-              </th>
-              <th
-                style={{
-                  textAlign: "right",
-                  padding: isMini ? "5px 3px" : "7px 4px",
-                  fontSize: isMini ? "6.7px" : "9px",
-                }}
-              >
-                Amount
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((r, i) => {
-              const sub = isMedia
-                ? parseAmt(r.rate) *
-                  parseAmt(r.qty) *
-                  (r.unit === "fixed" ? 1 : parseAmt(r.duration))
-                : parseAmt(r.rate) * parseAmt(r.qty);
-              return (
-                <tr key={r.id} style={{ borderBottom: "1px solid #eceef1" }}>
-                  <td
-                    style={{
-                      padding: isMini ? "5px 3px" : "7px 4px",
-                      verticalAlign: "top",
-                    }}
-                  >
-                    <b>{r.name || "—"}</b>
-                    {!isMini && r.detail && (
-                      <div style={{ color: "#777e88", fontSize: "9px" }}>
-                        {r.detail}
-                      </div>
-                    )}
-                  </td>
-                  {!isMini && (
-                    <td style={{ padding: "7px 4px", verticalAlign: "top" }}>
-                      {r.sac || "—"}
-                    </td>
-                  )}
-                  {!isMini && (
-                    <td style={{ padding: "7px 4px", verticalAlign: "top" }}>
-                      {r.rate ? fmtMoney(parseAmt(r.rate)) : "—"}
-                    </td>
-                  )}
-                  <td
-                    style={{
-                      padding: isMini ? "5px 3px" : "7px 4px",
-                      verticalAlign: "top",
-                    }}
-                  >
-                    {r.qty}
-                    {isMedia && r.unit !== "fixed"
-                      ? ` × ${r.duration} ${r.unit}`
-                      : ` ${r.unit}`}
-                  </td>
-                  <td
-                    style={{
-                      textAlign: "right",
-                      padding: isMini ? "5px 3px" : "7px 4px",
-                      fontVariantNumeric: "tabular-nums",
-                      verticalAlign: "top",
-                    }}
-                  >
-                    {fmtMoney(sub)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </>
+function readNextInvoiceSequence(invoiceDate) {
+  const fy = invoiceFinancialYear(invoiceDate);
+  const key = invoiceSequenceKey(invoiceDate);
+  let raw;
+  try {
+    raw = localStorage.getItem(key);
+  } catch {
+    throw new Error(
+      "Browser storage is unavailable. Enable it before issuing invoices.",
     );
-  };
+  }
+  const initial = INITIAL_INVOICE_SEQUENCE_BY_FY[fy] ?? 1;
+  // 10000 is the deliberate exhaustion marker; never wrap to 0001.
+  if (raw !== null && !/^\d+$/.test(raw)) {
+    throw new Error(
+      "Saved invoice sequence is invalid. Check your invoice register before repairing it.",
+    );
+  }
+  const next = raw === null ? initial : Number(raw);
+  if (
+    !Number.isSafeInteger(next) ||
+    next < 1 ||
+    next > MAX_INVOICE_SEQUENCE + 1
+  ) {
+    throw new Error(
+      "Saved invoice sequence is invalid. Check your invoice register before repairing it.",
+    );
+  }
+  if (next > MAX_INVOICE_SEQUENCE) {
+    throw new Error("Invoice sequence exhausted for this financial year.");
+  }
+  return next;
+}
 
+// YYMMDD / two client initials + GST state code / four-digit FY serial.
+// e.g. 261226/UC22/0166 for UltraTech Cement, GST state 22, serial 166.
+function genInvoiceNo(invoiceDate, clientName, clientGST, sequence) {
+  if (
+    !invoiceFinancialYear(invoiceDate) ||
+    !clientName.trim() ||
+    !Number.isInteger(sequence) ||
+    sequence < 1 ||
+    sequence > MAX_INVOICE_SEQUENCE
+  ) {
+    return "";
+  }
+  const words = clientName.toUpperCase().match(/[A-Z0-9]+/g) || [];
+  const clientCode = (
+    words.length >= 2 ? words[0][0] + words[1][0] : (words[0] || "").slice(0, 2)
+  ).padEnd(2, "X");
+  const gst = String(clientGST || "")
+    .trim()
+    .toUpperCase();
+  const gstCode = /^\d{2}/.test(gst) ? gst.slice(0, 2) : "00";
+  const dateCode = invoiceDate.replace(/-/g, "").slice(2);
+  return `${dateCode}/${clientCode}${gstCode}/${String(sequence).padStart(4, "0")}`;
+}
+
+// Web Locks coordinate all tabs of this site in one browser profile.
+// Create the PDF first. Reserve its number durably BEFORE handing it to the
+// browser's download function; if storage fails, do not issue the invoice.
+const VALID_INVOICE_NUMBER = /^[A-Z0-9/-]{1,16}$/i;
+const AUTO_INVOICE_NUMBER = /^\d{6}\/[A-Z0-9]{2}\d{2}\/(\d{4})$/i;
+
+async function issueNumberedInvoice(
+  invoiceDate,
+  clientName,
+  clientGST,
+  renderPdf,
+  manualNumber = null,
+) {
+  const key = invoiceSequenceKey(invoiceDate);
+  if (!navigator.locks?.request) {
+    throw new Error(
+      "Use an up-to-date browser on HTTPS or localhost to generate invoices safely.",
+    );
+  }
+  return navigator.locks.request(key, async () => {
+    const next = readNextInvoiceSequence(invoiceDate);
+    const number =
+      manualNumber === null
+        ? genInvoiceNo(invoiceDate, clientName, clientGST, next)
+        : manualNumber.trim();
+    if (!number)
+      throw new Error(
+        "Enter the invoice number, client name and invoice date.",
+      );
+    if (!VALID_INVOICE_NUMBER.test(number)) {
+      throw new Error(
+        "Invoice number must be 1–16 letters, digits, slashes or hyphens.",
+      );
+    }
+    // If the user edits the serial in our generated format, track that serial
+    // too. Do not re-use a serial already passed in this browser's FY series.
+    const autoFormatMatch = number.match(AUTO_INVOICE_NUMBER);
+    const sequence = autoFormatMatch ? Number(autoFormatMatch[1]) : next;
+    if (sequence < next || sequence > MAX_INVOICE_SEQUENCE) {
+      throw new Error(
+        "That serial has already been passed in this financial year. Use serial " +
+          String(next).padStart(4, "0") +
+          " or higher.",
+      );
+    }
+    const bytes = await renderPdf(number);
+    try {
+      localStorage.setItem(key, String(sequence + 1));
+    } catch {
+      throw new Error(
+        "Could not save the invoice sequence. No invoice was issued.",
+      );
+    }
+    return { number, sequence, bytes };
+  });
+}
+
+// ── Collapsible invoice sections ────────────────────────────────
+// Keep open/closed independent of invoice inclusion. Checking an optional
+// section opens it; unchecking removes it from the document, not from draft state.
+const InvoiceSection = ({
+  title,
+  icon,
+  description,
+  defaultOpen = false,
+  included,
+  onIncludedChange,
+  action,
+  children,
+}) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const optional = typeof included === "boolean";
   return (
-    <div className="inv-paper" style={{ fontSize: s.fs, padding: s.p }}>
-      {/* Header */}
-      <div className="inv-paper-head">
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <div>
-            <b style={{ display: "block", fontSize: isMini ? "8px" : "14px" }}>
-              MINAAL PUBLICITY
-            </b>
-            <small
-              style={{ color: "#8a6808", fontSize: isMini ? "6.5px" : "10px" }}
-            >
-              Accelerate Your Brand
-            </small>
-          </div>
-        </div>
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: s.hfs, fontWeight: 800, lineHeight: 1.2 }}>
-            TAX INVOICE
-          </div>
-          <div style={{ color: "#6c7079", fontSize: isMini ? "7px" : "9px" }}>
-            Outdoor Advertising &amp; Media
-          </div>
-        </div>
-      </div>
-
-      {/* Address strip (full only) */}
-      {!isMini && (
-        <div className="inv-paper-strip" style={{ fontSize: "9px" }}>
-          316–317 City Shop, Yagnik Road, Rajkot, Gujarat
-          <br />
-          info.minaal@gmail.com | +91 98250 76797
-          {minaalGST && <> | GSTIN: {minaalGST}</>}
-        </div>
-      )}
-
-      {/* Bill To + Invoice Details */}
-      <div
-        className="inv-paper-two"
-        style={{ margin: isMini ? "8px 0" : "13px 0" }}
-      >
-        <div>
-          <div className="inv-paper-label">BILL TO</div>
-          <b style={{ fontSize: isMini ? "8.5px" : "13px" }}>
-            {clientName || "Client name"}
-          </b>
-          {clientAddress && (
-            <div
-              style={{
-                color: "#6c7079",
-                fontSize: isMini ? "7px" : "9px",
-                marginTop: 2,
+    <section
+      className={
+        "inv-card inv-collapsible" +
+        (optional && !included ? " inv-disabled-section" : "")
+      }
+    >
+      <div className="inv-section-head inv-collapse-head">
+        {optional ? (
+          <label
+            className={
+              "inv-hicon inv-include-box" +
+              (included ? " inv-include-box--checked" : "")
+            }
+            title={(included ? "Remove " : "Include ") + title + " in invoice"}
+          >
+            <input
+              type="checkbox"
+              checked={included}
+              aria-label={"Include " + title + " in invoice"}
+              onChange={(e) => {
+                const next = e.target.checked;
+                onIncludedChange(next);
+                setOpen(next);
               }}
-            >
-              {clientAddress.split("\n").map((l, i) => (
-                <span key={i}>
-                  {l}
-                  <br />
-                </span>
-              ))}
-            </div>
-          )}
-          {clientGST && (
-            <div style={{ color: "#6c7079", fontSize: isMini ? "7px" : "9px" }}>
-              GSTIN: {clientGST}
-            </div>
-          )}
-          {clientState && (
-            <div style={{ color: "#6c7079", fontSize: isMini ? "7px" : "9px" }}>
-              State: {clientState}
-            </div>
-          )}
-        </div>
-        <div style={{ textAlign: "right" }}>
-          <div className="inv-paper-label">INVOICE DETAILS</div>
-          <div style={{ fontSize: isMini ? "7px" : "9px" }}>
-            <div>
-              <b>{invoiceNo || "—"}</b>
-            </div>
-            <div style={{ color: "#6c7079" }}>Date: {fmtDate(invoiceDate)}</div>
-            {paymentDueDate && (
-              <div style={{ color: "#6c7079" }}>
-                Due: {fmtDate(paymentDueDate)}
-              </div>
-            )}
-            {poNumber && <div style={{ color: "#6c7079" }}>PO: {poNumber}</div>}
-          </div>
-        </div>
+            />
+            <span aria-hidden="true">{included ? "✓" : ""}</span>
+          </label>
+        ) : (
+          <span className="inv-hicon" aria-hidden="true">
+            {icon}
+          </span>
+        )}
+        <button
+          type="button"
+          className="inv-collapse-toggle"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          aria-label={(open ? "Collapse " : "Expand ") + title}
+        >
+          <span className="inv-collapse-title">
+            <span className="inv-h2">{title}</span>
+            {description && <span className="inv-sub">{description}</span>}
+          </span>
+          <span className="inv-chevron" aria-hidden="true">
+            {open ? "−" : "+"}
+          </span>
+        </button>
+        {action && (!optional || included) && (
+          <button
+            type="button"
+            className="inv-add-site-btn"
+            onClick={() => {
+              setOpen(true);
+              action.onClick();
+            }}
+          >
+            {action.label}
+          </button>
+        )}
       </div>
-
-      {/* Campaign strip */}
-      {(campaignFrom || campaignTo || campaignRef) && (
-        <div className="inv-paper-strip">
-          <div className="inv-paper-label">CAMPAIGN / BILLING PERIOD</div>
-          <b style={{ fontSize: isMini ? "8px" : "11px" }}>
-            {campaignFrom && campaignTo
-              ? `${fmtDate(campaignFrom)} – ${fmtDate(campaignTo)}`
-              : "—"}
-          </b>
-          {campaignRef && (
-            <div style={{ color: "#6c7079", fontSize: isMini ? "7px" : "9px" }}>
-              {campaignRef}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Item tables */}
-      {tableSection(mediaItems, "Media Rental Charges", true)}
-      {tableSection(productionItems, "Printing & Mounting Charges", false)}
-
-      {/* Totals */}
-      {moneyRow("Media rental subtotal", fmtMoney(mediaSubtotal))}
-      {productionSubtotal > 0 &&
-        moneyRow("Printing & mounting subtotal", fmtMoney(productionSubtotal))}
-      {discount > 0 && moneyRow("Discount", `– ${fmtMoney(discount)}`)}
-      {moneyRow("Taxable value", fmtMoney(taxable), true)}
-      {gstMode === "intra" && (
-        <>
-          {moneyRow("CGST", fmtMoney(cgst))}
-          {moneyRow("SGST", fmtMoney(sgst))}
-        </>
-      )}
-      {gstMode === "inter" && moneyRow("IGST", fmtMoney(igst))}
-      {gstMode === "none" && moneyRow("GST", fmtMoney(0))}
-
-      {/* Grand total */}
-      <div className="inv-paper-grand">
-        <span>Total payable</span>
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>
-          {fmtMoney(grandTotal)}
-        </span>
-      </div>
-
-      {/* Amount in words + bank details (full only) */}
-      {!isMini && (
-        <>
-          <div className="inv-paper-strip" style={{ marginTop: 8 }}>
-            <div className="inv-paper-label">AMOUNT IN WORDS</div>
-            <span style={{ fontSize: "9px" }}>{amountInWords(grandTotal)}</span>
-          </div>
-          <div className="inv-paper-two" style={{ margin: "10px 0" }}>
-            <div>
-              <div className="inv-paper-label">BANK DETAILS</div>
-              <div
-                style={{ fontSize: "9px", color: "#6c7079", lineHeight: 1.6 }}
-              >
-                <div>
-                  Beneficiary:{" "}
-                  <b style={{ color: "#202329" }}>
-                    {bankBeneficiary || "Minaal Publicity"}
-                  </b>
-                </div>
-                {bankName && <div>Bank / Branch: {bankName}</div>}
-                {bankAccount && <div>Account no.: {bankAccount}</div>}
-                {bankIFSC && <div>IFSC: {bankIFSC}</div>}
-              </div>
-            </div>
-            <div>
-              <b style={{ fontSize: "9px" }}>For Minaal Publicity</b>
-              <div
-                style={{
-                  marginTop: 40,
-                  borderTop: "1px solid #202329",
-                  paddingTop: 4,
-                  fontSize: "9px",
-                }}
-              >
-                Authorised Signatory
-              </div>
-            </div>
-          </div>
-          {terms && (
-            <div>
-              <div className="inv-paper-label" style={{ marginTop: 8 }}>
-                BILLING TERMS
-              </div>
-              {terms
-                .split("\n")
-                .filter((t) => t.trim())
-                .map((t, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      fontSize: "9px",
-                      color: "#6c7079",
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    {i + 1}. {t.trim()}
-                  </div>
-                ))}
-            </div>
-          )}
-        </>
-      )}
-
-      {/* Footer */}
-      <div className="inv-paper-foot">
-        <span>www.minaal.co.in</span>
-        {isMini && <span style={{ color: "#aeb5bf" }}>Preview only</span>}
-      </div>
-    </div>
+      {open && <div className="inv-collapse-content">{children}</div>}
+    </section>
   );
 };
 
-// ── InvoiceGenerator ─────────────────────────────────────────────
+const INVOICE_LAYOUT_CSS = `
+.inv-page.inv-page--wide-preview .inv-collapse-head {display:flex;align-items:center;gap:8px;padding:10px 12px;}
+.inv-page--wide-preview .inv-collapse-toggle {flex:1;min-width:0;display:flex;align-items:center;gap:9px;text-align:left;border:0;background:transparent;color:inherit;padding:0;cursor:pointer;}
+.inv-page--wide-preview .inv-collapse-title {display:flex;flex:1;flex-direction:column;min-width:0;gap:3px;}
+.inv-page--wide-preview .inv-collapse-title .inv-h2 {margin:0;line-height:1.3;}
+.inv-page--wide-preview .inv-collapse-title .inv-sub {margin:0;line-height:1.35;}
+.inv-page--wide-preview .inv-chevron {font-size:17px;line-height:1;color:var(--st-muted,#777);}
+.inv-page--wide-preview .inv-include-box {
+  position:relative;display:grid;place-items:center;flex:0 0 30px;
+  width:30px;height:30px;min-width:30px;border-radius:6px;
+  border:1px solid #dfbb55;background:#fff1be;color:#312400;
+  font-size:18px;font-weight:750;cursor:pointer;box-sizing:border-box;
+}
+.inv-page--wide-preview .inv-include-box--checked {background:#f6c632;border-color:#dcae24;}
+.inv-page--wide-preview .inv-include-box input {position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;}
+.inv-page--wide-preview .inv-include-box:focus-within {outline:2px solid #9b6b00;outline-offset:2px;}
+.inv-page--wide-preview .inv-include-box span {pointer-events:none;line-height:1;}
+.inv-page--wide-preview .inv-site-autocomplete {flex:1;min-width:0;width:100%;position:relative;}
+.inv-page--wide-preview .inv-site-autocomplete > input {width:100%;box-sizing:border-box;}
+.inv-page--wide-preview .inv-site-options {list-style:none;padding:3px;margin:4px 0 0;border:1px solid #e0d7bd;border-radius:6px;background:#fff;max-height:190px;overflow-y:auto;color:#242424;box-shadow:0 5px 12px #0000000c;}
+.inv-page--wide-preview .inv-site-option {display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;border:0;border-radius:4px;background:transparent;color:#242424;cursor:pointer;padding:8px;font:inherit;}
+.inv-page--wide-preview .inv-site-option:hover,
+.inv-page--wide-preview .inv-site-option[aria-selected="true"] {background:#fff3ce;}
+.inv-page--wide-preview .inv-site-option-text {font-size:11.5px;font-weight:600;overflow-wrap:anywhere;}
+.inv-page--wide-preview .inv-site-option-detail {font-size:10.5px;color:#6a6457;overflow-wrap:anywhere;}
+.inv-page--wide-preview .inv-line-name:has(.inv-site-autocomplete) {align-items:flex-start;}
+.inv-page--wide-preview .inv-line-name:has(.inv-site-autocomplete) .inv-line-no {margin-top:7px;}
+.inv-page--wide-preview .inv-disabled-section .inv-collapse-title {opacity:.68;}
+.inv-page--wide-preview .inv-preview-scroll {min-width:0;flex:1;}
+.inv-page--wide-preview .inv-preview-iframe {width:100%;max-width:none;display:block;}
+.inv-page--wide-preview .inv-term-field {display:flex;gap:7px;align-items:flex-start;}
+.inv-page--wide-preview .inv-term-field > span {padding-top:8px;font-size:12px;color:var(--st-muted,#777);}
+.inv-page--wide-preview .inv-term-field textarea {flex:1;min-width:0;}
+@media(min-width:1050px) {
+  .inv-page.inv-page--wide-preview {display:grid;grid-template-columns:minmax(0,43fr) minmax(0,57fr);min-width:0;}
+  .inv-page.inv-page--wide-preview > .inv-editor-col,
+  .inv-page.inv-page--wide-preview > .inv-preview-panel {width:100%;min-width:0;max-width:none;min-height:0;box-sizing:border-box;}
+}
+@media(max-width:640px) {
+  .inv-page--wide-preview .inv-collapse-head {flex-wrap:wrap;}
+  .inv-page--wide-preview .inv-collapse-head .inv-add-site-btn {max-width:100%;}
+}
+`;
+
+// ── Local site directory autocomplete ─────────────────────────────
+// The existing PPTGenerator exports SITE_LIST; use that exact list for invoices.
+const normalizeSiteText = (value) =>
+  String(value ?? "")
+    .toLowerCase()
+    .replace(/(\d)\s*[x×]\s*(\d)/g, "$1 x $2")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+const siteAddress = (site) => String(site?.address || site?.label || "").trim();
+
+const siteDetail = (site) => {
+  const city = String(site?.city || "Rajkot").trim() || "Rajkot";
+  const width = String(site?.widthFt ?? "").trim();
+  const height = String(site?.heightFt ?? "").trim();
+  const size = width && height ? `${width} x ${height}ft` : "";
+  return [city, size, site?.backlit === true ? "Backlit" : ""]
+    .filter(Boolean)
+    .join(" | ");
+};
+
+// Pre-index once, including full labels so address words, size, and lighting
+// can all be used to find a site. Preserve distinct sizes at the same address.
+const buildSiteIndex = (sites) =>
+  (Array.isArray(sites) ? sites : [])
+    .filter((site) => site && siteAddress(site))
+    .map((site, index) => ({
+      site,
+      index,
+      address: normalizeSiteText(siteAddress(site)),
+      label: normalizeSiteText(site.label),
+      search: normalizeSiteText(
+        [
+          site.label,
+          siteAddress(site),
+          siteDetail(site),
+          site.isKiosk ? "kiosk" : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      ),
+    }));
+
+const searchSiteIndex = (index, query, limit = 8) => {
+  const normalized = normalizeSiteText(query);
+  if (!normalized) return [];
+  const words = normalized.split(" ");
+  return index
+    .filter((row) => words.every((word) => row.search.includes(word)))
+    .map((row) => ({
+      ...row,
+      score:
+        (row.address === normalized || row.label === normalized ? 100 : 0) +
+        (row.address.startsWith(normalized) ? 20 : 0) +
+        words.filter((word) =>
+          row.address.split(" ").some((part) => part.startsWith(word)),
+        ).length,
+    }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, limit)
+    .map((row) => row.site);
+};
+
+const uniqueExactSite = (index, query) => {
+  const normalized = normalizeSiteText(query);
+  if (!normalized) return null;
+  const matches = index.filter(
+    (row) => row.address === normalized || row.label === normalized,
+  );
+  return matches.length === 1 ? matches[0].site : null;
+};
+
+const SITE_INDEX = buildSiteIndex(SITE_LIST);
+
+const SiteAutocomplete = React.memo(({ id, value, onChange, onSelect }) => {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const listId = "inv-site-suggestions-" + id;
+  const matches = useMemo(() => searchSiteIndex(SITE_INDEX, value), [value]);
+  const show = open && matches.length > 0;
+  const choose = (site) => {
+    onSelect(site);
+    setOpen(false);
+    setActive(-1);
+  };
+  const handleChange = (event) => {
+    const next = event.target.value;
+    const exact = uniqueExactSite(SITE_INDEX, next);
+    if (exact) {
+      choose(exact);
+      return;
+    }
+    onChange(next);
+    setActive(-1);
+    setOpen(true);
+  };
+  const handleKey = (event) => {
+    if (event.key === "Escape") {
+      setOpen(false);
+      setActive(-1);
+      return;
+    }
+    if (event.key === "ArrowDown" && matches.length) {
+      event.preventDefault();
+      setOpen(true);
+      setActive((previous) => Math.min(previous + 1, matches.length - 1));
+      return;
+    }
+    if (event.key === "ArrowUp" && matches.length) {
+      event.preventDefault();
+      setActive((previous) => Math.max(-1, previous - 1));
+      return;
+    }
+    if (event.key === "Enter" && show) {
+      event.preventDefault();
+      const selected =
+        active >= 0
+          ? matches[active]
+          : matches.length === 1
+            ? matches[0]
+            : null;
+      if (selected) choose(selected);
+    }
+  };
+  useEffect(() => {
+    if (show && active >= 0) {
+      document
+        .getElementById(listId + "-" + active)
+        ?.scrollIntoView({ block: "nearest" });
+    }
+  }, [show, active, listId]);
+  return (
+    <div className="inv-site-autocomplete">
+      <input
+        className="st-field__input"
+        style={{ fontSize: 12, minHeight: 34, padding: "7px 8px" }}
+        placeholder="Search hoarding / site address"
+        aria-label="Site address"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={show}
+        aria-controls={show ? listId : undefined}
+        aria-activedescendant={
+          show && active >= 0 ? listId + "-" + active : undefined
+        }
+        autoComplete="off"
+        value={value}
+        onChange={handleChange}
+        onKeyDown={handleKey}
+        onFocus={() => {
+          setActive(-1);
+          setOpen(true);
+        }}
+        onBlur={() => {
+          setOpen(false);
+          setActive(-1);
+        }}
+      />
+      {show && (
+        <ul
+          className="inv-site-options"
+          id={listId}
+          role="listbox"
+          aria-label="Matching sites"
+        >
+          {matches.map((site, index) => (
+            <li key={index} role="presentation">
+              <button
+                id={listId + "-" + index}
+                role="option"
+                aria-selected={active === index}
+                tabIndex={-1}
+                className="inv-site-option"
+                type="button"
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => choose(site)}
+              >
+                <span className="inv-site-option-text">
+                  {siteAddress(site)}
+                </span>
+                <span className="inv-site-option-detail">
+                  {siteDetail(site)}
+                  {site.isKiosk ? " | Kiosk" : ""}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+});
 
 // ── Line item rows (module-level = stable component identity = no focus loss) ──
 
-const MediaLine = React.memo(({ r, idx, onUpdate, onRemove }) => {
+const MediaLine = React.memo(({ r, idx, onUpdate, onRemove, sharedSac }) => {
   const sub =
     parseAmt(r.rate) *
     parseAmt(r.qty) *
@@ -652,12 +678,16 @@ const MediaLine = React.memo(({ r, idx, onUpdate, onRemove }) => {
           <span className="inv-line-no">
             {String(idx + 1).padStart(2, "0")}
           </span>
-          <input
-            className="st-field__input"
-            style={{ fontSize: 12, minHeight: 34, padding: "7px 8px" }}
-            placeholder="Hoarding • Location name"
+          <SiteAutocomplete
+            id={r.id}
             value={r.name}
-            onChange={(e) => onUpdate(r.id, { name: e.target.value })}
+            onChange={(value) => onUpdate(r.id, { name: value })}
+            onSelect={(site) =>
+              onUpdate(r.id, {
+                name: siteAddress(site),
+                detail: siteDetail(site),
+              })
+            }
           />
         </div>
         <div className="inv-line-total">
@@ -687,9 +717,9 @@ const MediaLine = React.memo(({ r, idx, onUpdate, onRemove }) => {
           <input
             className="st-field__input"
             style={{ fontSize: 11, minHeight: 31, padding: "6px 8px" }}
-            placeholder="998366"
-            value={r.sac}
-            onChange={(e) => onUpdate(r.id, { sac: e.target.value })}
+            value={sharedSac}
+            readOnly
+            title="Change the shared SAC code in Supplier details"
           />
         </div>
       </div>
@@ -760,7 +790,7 @@ const MediaLine = React.memo(({ r, idx, onUpdate, onRemove }) => {
   );
 });
 
-const ProdLine = React.memo(({ r, idx, onUpdate, onRemove }) => {
+const ProdLine = React.memo(({ r, idx, onUpdate, onRemove, sharedSac }) => {
   const sub = parseAmt(r.rate) * parseAmt(r.qty);
   return (
     <div className="inv-line">
@@ -800,13 +830,13 @@ const ProdLine = React.memo(({ r, idx, onUpdate, onRemove }) => {
           />
         </div>
         <div className="inv-field">
-          <label className="inv-label">HSN / SAC code</label>
+          <label className="inv-label">SAC code</label>
           <input
             className="st-field__input"
             style={{ fontSize: 11, minHeight: 31, padding: "6px 8px" }}
-            placeholder="Enter code"
-            value={r.sac}
-            onChange={(e) => onUpdate(r.id, { sac: e.target.value })}
+            value={sharedSac}
+            readOnly
+            title="Change the shared SAC code in Supplier details"
           />
         </div>
       </div>
@@ -891,6 +921,8 @@ const InvoiceGenerator = () => {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState("");
   const generateRef = useRef(null);
+  const issuingRef = useRef(false);
+  const [lastIssued, setLastIssued] = useState(null);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -898,10 +930,31 @@ const InvoiceGenerator = () => {
   }, []);
 
   // Invoice fields
-  const [invoiceNo, setInvoiceNo] = useState(genInvoiceNo);
-  const [invoiceDate, setInvoiceDate] = useState(() =>
-    new Date().toISOString().slice(0, 10),
-  );
+  const [invoiceDate, setInvoiceDate] = useState(() => indiaDate());
+  // A revision update refreshes the displayed counter after generation or
+  // changes in another tab. Read the current value each render; no ESLint
+  // suppression or extra hooks configuration is needed.
+  const [, setSequenceRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setSequenceRevision((value) => value + 1);
+    const onStorage = (event) => {
+      if (event.key === null || event.key.startsWith(INVOICE_SEQUENCE_PREFIX))
+        refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+  const sequenceState = (() => {
+    try {
+      return { next: readNextInvoiceSequence(invoiceDate), error: "" };
+    } catch (error) {
+      return { next: null, error: error.message };
+    }
+  })();
   const [paymentDueDate, setPaymentDueDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() + 30);
@@ -911,6 +964,14 @@ const InvoiceGenerator = () => {
   const [clientName, setClientName] = useState("");
   const [clientAddress, setClientAddress] = useState("");
   const [clientGST, setClientGST] = useState("");
+  const [manualInvoiceNo, setManualInvoiceNo] = useState(null);
+  const autoInvoiceNo = genInvoiceNo(
+    invoiceDate,
+    clientName,
+    clientGST,
+    sequenceState.next,
+  );
+  const invoiceNo = manualInvoiceNo ?? autoInvoiceNo;
   const [clientState, setClientState] = useState("Gujarat (24)");
   const [placeOfSupply, setPlaceOfSupply] = useState("Gujarat (24)");
   const [reverseCharge, setReverseCharge] = useState("No");
@@ -919,7 +980,6 @@ const InvoiceGenerator = () => {
   // We only apply the returned values when the user explicitly clicks Prefill.
   const gstin = clientGST.trim().toUpperCase();
   const gstFormat = parseGSTIN(gstin);
-  const gstToken = session?.accessToken || session?.token || "";
   const isCEO = session?.role === "ceo";
   const [gstLookup, setGstLookup] = useState({ gstin: "", status: "idle" });
   const [gstRetry, setGstRetry] = useState(0);
@@ -945,11 +1005,7 @@ const InvoiceGenerator = () => {
     setGstLookup({ gstin, status: "loading" });
     const timer = setTimeout(async () => {
       try {
-        const result = await lookupGSTClient(
-          gstin,
-          gstToken,
-          controller.signal,
-        );
+        const result = await lookupGSTClient(gstin, controller.signal);
         if (!current) return;
         gstCache.current.set(gstin, { at: Date.now(), result });
         setGstLookup({ gstin, status: "ready", result });
@@ -963,7 +1019,7 @@ const InvoiceGenerator = () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [gstin, gstRetry, gstToken, isCEO]);
+  }, [gstin, gstRetry, isCEO]);
 
   const retryGST = () => {
     gstCache.current.delete(gstin);
@@ -986,201 +1042,224 @@ const InvoiceGenerator = () => {
     );
   };
 
-  // Campaign
+  // Optional sections: values remain available when a section is unchecked.
+  const [includeCampaign, setIncludeCampaign] = useState(false);
+  const [includeMedia, setIncludeMedia] = useState(true);
+  const [includeProduction, setIncludeProduction] = useState(false);
+  const [includeBank, setIncludeBank] = useState(true);
+  const [includeTerms, setIncludeTerms] = useState(true);
   const [campaignFrom, setCampaignFrom] = useState("");
   const [campaignTo, setCampaignTo] = useState("");
   const [campaignRef, setCampaignRef] = useState("");
-
-  // Items
-  const [mediaItems, setMediaItems] = useState([newMediaItem()]);
+  const [mediaItems, setMediaItems] = useState(() => [newMediaItem()]);
   const [productionItems, setProductionItems] = useState([]);
-
-  // Summary
+  const [sharedSac, setSharedSac] = useState(DEFAULT_SAC);
   const [gstMode, setGstMode] = useState("intra");
   const [globalDiscount, setGlobalDiscount] = useState("0");
+  const [terms, setTerms] = useState(() => [...DEFAULT_TERMS]);
+  const [minaalGST, setMinaalGST] = useState("24ADGPK1209E1Z6");
+  const [bank, setBank] = useState(loadBankDefaults);
+  const updateBank = (key, value) =>
+    setBank((previous) => ({ ...previous, [key]: value }));
+  const saveBankDefaults = () => {
+    if (!bankComplete(bank)) {
+      showToast("Replace the bank placeholders before saving defaults.");
+      return;
+    }
+    try {
+      localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(bank));
+      showToast("Bank defaults saved for future invoices on this browser.");
+    } catch {
+      showToast("Bank defaults could not be saved on this browser.");
+    }
+  };
 
-  // Terms / bank
-  const [paymentTerms, setPaymentTerms] = useState(DEFAULT_PAYMENT_TERMS);
-  const [terms, setTerms] = useState(DEFAULT_TERMS);
-  const [minaalGST, setMinaalGST] = useState("");
-  const [bankBeneficiary, setBankBeneficiary] = useState("Minaal Publicity");
-  const [bankName, setBankName] = useState("");
-  const [bankAccount, setBankAccount] = useState("");
-  const [bankIFSC, setBankIFSC] = useState("");
-  const [supplierOpen, setSupplierOpen] = useState(false);
-
-  // ── Calculations ────────────────────────────────────────────────
-
-  const mediaSubtotal = mediaItems.reduce((s, r) => {
-    const qty = parseAmt(r.qty),
-      dur = r.unit === "fixed" ? 1 : parseAmt(r.duration);
-    return s + parseAmt(r.rate) * qty * dur;
-  }, 0);
-  const productionSubtotal = productionItems.reduce(
-    (s, r) => s + parseAmt(r.rate) * parseAmt(r.qty),
-    0,
-  );
-  const gross = mediaSubtotal + productionSubtotal;
-  const discount = parseAmt(globalDiscount);
-  const taxable = Math.max(0, gross - discount);
-
-  const taxMultiplier = gross > 0 ? taxable / gross : 0;
-  const allItems = [
-    ...mediaItems.map((r) => ({
-      ...r,
-      _sub:
-        parseAmt(r.rate) *
-        parseAmt(r.qty) *
-        (r.unit === "fixed" ? 1 : parseAmt(r.duration)),
-    })),
-    ...productionItems.map((r) => ({
-      ...r,
-      _sub: parseAmt(r.rate) * parseAmt(r.qty),
-    })),
-  ];
-  const totalGST = allItems.reduce(
-    (s, r) =>
-      s + (r._sub * taxMultiplier * Math.min(parseAmt(r.gst), 100)) / 100,
-    0,
-  );
-  const cgst = gstMode === "intra" ? Math.round((totalGST / 2) * 100) / 100 : 0;
-  const sgst = gstMode === "intra" ? Math.round((totalGST / 2) * 100) / 100 : 0;
-  const igst = gstMode === "inter" ? Math.round(totalGST * 100) / 100 : 0;
-  const gstTotal = gstMode === "none" ? 0 : cgst + sgst + igst;
-  const grandTotal = taxable + gstTotal;
-
-  // ── Live PDF preview ─────────────────────────────────────────────
-
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [previewSpinner, setPreviewSpinner] = useState(false);
-  const lhCacheRef = useRef(null);
-  const previewTimer = useRef(null);
-
-  const getLh = useCallback(async () => {
-    if (lhCacheRef.current) return lhCacheRef.current;
-    const r = await fetch("/studio/LetterHead.pdf");
-    if (!r.ok) throw new Error("Letterhead not found");
-    lhCacheRef.current = await r.arrayBuffer();
-    return lhCacheRef.current;
-  }, []);
-
-  useEffect(() => {
-    clearTimeout(previewTimer.current);
-    setPreviewSpinner(true);
-    previewTimer.current = setTimeout(async () => {
+  // A single invoice payload drives the live PDF, totals, and download.
+  // Unchecked charges are excluded from the amounts and from the PDF itself.
+  const draft = useMemo(() => {
+    const activeMedia = includeMedia ? mediaItems : [];
+    const activeProduction = includeProduction ? productionItems : [];
+    const partialMedia = activeMedia.filter(
+      (item) => !isBlankItem(item) && !validItem(item, true),
+    );
+    const partialProduction = activeProduction.filter(
+      (item) => !isBlankItem(item) && !validItem(item, false),
+    );
+    const validMedia = activeMedia.filter((item) => validItem(item, true));
+    const validProduction = activeProduction.filter((item) =>
+      validItem(item, false),
+    );
+    const sac = sharedSac.trim();
+    const discount = Number(globalDiscount === "" ? 0 : globalDiscount);
+    const data = {
+      invoiceNo: invoiceNo.trim() || "DRAFT",
+      invoiceDate: invoiceDate || indiaDate(),
+      dueDate: paymentDueDate || undefined,
+      supplier: {
+        name: "Minaal Publicity",
+        gstin: minaalGST.trim() || "24XXXXX0000X1ZX",
+      },
+      client: {
+        name: clientName.trim() || "Client Name",
+        address: clientAddress || "",
+        gstin: clientGST.trim() || undefined,
+        state: clientState || undefined,
+      },
+      placeOfSupply: placeOfSupply.trim() || "Gujarat (24)",
+      reverseCharge: reverseCharge === "Yes",
+      poReference: poNumber.trim() || undefined,
+      campaign: includeCampaign ? campaignRef.trim() || undefined : undefined,
+      billingFrom: includeCampaign ? campaignFrom || undefined : undefined,
+      billingTo: includeCampaign ? campaignTo || undefined : undefined,
+      mediaItems: validMedia.map((it) => ({
+        description: it.name.trim(),
+        details: it.detail || undefined,
+        sac,
+        quantity: numberValue(it.qty),
+        duration: it.unit === "fixed" ? 1 : numberValue(it.duration),
+        billingBasis: it.unit || "month",
+        rate: numberValue(it.rate),
+        gstRate: numberValue(it.gst),
+      })),
+      productionItems: validProduction.map((it) => ({
+        description: it.name.trim(),
+        details: it.detail || undefined,
+        hsnSac: sac,
+        quantity: numberValue(it.qty),
+        unit: it.unit || "job",
+        rate: numberValue(it.rate),
+        gstRate: numberValue(it.gst),
+      })),
+      discountAmount: discount,
+      taxMode: gstMode,
+      bank: includeBank ? { ...bank } : undefined,
+      terms: includeTerms
+        ? terms.map((term) => term.trim()).filter(Boolean)
+        : [],
+    };
+    let previewError = "";
+    let totals = null;
+    if (!data.mediaItems.length && !data.productionItems.length) {
+      previewError =
+        "Select a charge section and complete at least one line item.";
+    } else if (!/^\d{6}$/.test(sac)) {
+      previewError =
+        "Enter a valid six-digit shared SAC code in Supplier details.";
+    } else {
       try {
-        const validMedia = mediaItems.filter(
-          (it) => it.name.trim() && it.sac.trim() && parseAmt(it.rate) > 0,
-        );
-        const validProd = productionItems.filter(
-          (it) => it.name.trim() && it.sac.trim() && parseAmt(it.rate) > 0,
-        );
-        if (!validMedia.length && !validProd.length) {
-          setPreviewSpinner(false);
-          return;
-        }
-        const lhBytes = await getLh();
-        const pData = {
-          invoiceNo: invoiceNo || "DRAFT",
-          invoiceDate: invoiceDate || new Date().toISOString().slice(0, 10),
-          dueDate: paymentDueDate || undefined,
-          supplier: {
-            name: "Minaal Publicity",
-            gstin: minaalGST || "24XXXXX0000X1ZX",
-          },
-          client: {
-            name: clientName || "Client Name",
-            address: clientAddress || "",
-            gstin: clientGST || undefined,
-            state: clientState || undefined,
-          },
-          placeOfSupply: placeOfSupply || "Gujarat (24)",
-          reverseCharge: reverseCharge === "Yes",
-          poReference: poNumber || undefined,
-          campaign: campaignRef || undefined,
-          billingFrom: campaignFrom || undefined,
-          billingTo: campaignTo || undefined,
-          mediaItems: validMedia.map((it) => ({
-            description: it.name,
-            details: it.detail || undefined,
-            sac: it.sac,
-            quantity: Number.parseFloat(it.qty) || 1,
-            duration: Number.parseFloat(it.duration) || 1,
-            billingBasis: it.unit === "fixed" ? "fixed" : it.unit || "month",
-            rate: parseAmt(it.rate),
-            gstRate: parseAmt(it.gst),
-          })),
-          productionItems: validProd.map((it) => ({
-            description: it.name,
-            details: it.detail || undefined,
-            hsnSac: it.sac,
-            quantity: Number.parseFloat(it.qty) || 1,
-            unit: it.unit || "job",
-            rate: parseAmt(it.rate),
-            gstRate: parseAmt(it.gst),
-          })),
-          discountAmount: parseAmt(globalDiscount),
-          taxMode: gstMode,
-          bank:
-            bankBeneficiary || bankName || bankAccount || bankIFSC
-              ? {
-                  beneficiary: bankBeneficiary || "Minaal Publicity",
-                  bankName: bankName || "",
-                  accountNo: bankAccount || "",
-                  ifsc: bankIFSC || "",
-                }
-              : undefined,
-          terms: paymentTerms.split("\n").filter((t) => t.trim()),
-        };
-        const bytes = await generateInvoicePdf(lhBytes, pData);
-        const url = URL.createObjectURL(
-          new Blob([bytes], { type: "application/pdf" }),
-        );
-        setPreviewUrl((prev) => {
-          if (prev) setTimeout(() => URL.revokeObjectURL(prev), 2000);
-          return url;
-        });
-      } catch {
-        /* silent — incomplete data may throw */
-      } finally {
-        setPreviewSpinner(false);
+        totals = calculateInvoice(data);
+      } catch (error) {
+        previewError = error.message;
       }
-    }, 700);
-    return () => clearTimeout(previewTimer.current);
+    }
+    return {
+      data,
+      totals,
+      previewError,
+      partialCount: partialMedia.length + partialProduction.length,
+    };
   }, [
+    includeCampaign,
+    includeMedia,
+    includeProduction,
+    includeBank,
+    includeTerms,
     invoiceNo,
     invoiceDate,
     paymentDueDate,
-    poNumber,
-    reverseCharge,
-    placeOfSupply,
+    minaalGST,
     clientName,
     clientAddress,
     clientGST,
     clientState,
-    minaalGST,
+    placeOfSupply,
+    reverseCharge,
+    poNumber,
+    campaignRef,
     campaignFrom,
     campaignTo,
-    campaignRef,
+    sharedSac,
     mediaItems,
     productionItems,
     globalDiscount,
     gstMode,
-    paymentTerms,
-    bankBeneficiary,
-    bankName,
-    bankAccount,
-    bankIFSC,
-    getLh,
+    bank,
+    terms,
   ]);
 
-  // Cleanup blob URL on unmount
+  const totals = draft.totals;
+  const mediaSubtotal = (totals?.mediaPaise || 0) / 100;
+  const productionSubtotal = (totals?.productionPaise || 0) / 100;
+  const discount = (totals?.discountPaise || 0) / 100;
+  const taxAmount = (prefix) =>
+    (totals?.taxes || [])
+      .filter((tax) => tax.label.startsWith(prefix))
+      .reduce((sum, tax) => sum + tax.paise, 0) / 100;
+  const cgst = taxAmount("CGST");
+  const sgst = taxAmount("SGST");
+  const igst = taxAmount("IGST");
+  const grandTotal = (totals?.totalPaise || 0) / 100;
+
+  // ── Live PDF preview ─────────────────────────────────────────────
+  const [previewResult, setPreviewResult] = useState(null);
+  const previewUrl = previewResult?.draft === draft ? previewResult.url : null;
+  const [previewSpinner, setPreviewSpinner] = useState(false);
+  const [previewIssue, setPreviewIssue] = useState("");
+  const lhCacheRef = useRef(null);
+  const urlRef = useRef(null);
+  const getLh = useCallback(async () => {
+    if (lhCacheRef.current) return lhCacheRef.current;
+    const response = await fetch("/studio/LetterHead.pdf");
+    if (!response.ok) throw new Error("Letterhead not found");
+    lhCacheRef.current = await response.arrayBuffer();
+    return lhCacheRef.current;
+  }, []);
+
+  // Clear obsolete previews immediately (never leave a hidden section visible).
+  // Ignore any async result from a superseded invoice draft.
+  useEffect(() => {
+    let current = true;
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+    }
+    setPreviewResult(null);
+    setPreviewIssue(draft.previewError);
+    if (draft.previewError) {
+      setPreviewSpinner(false);
+      return () => {
+        current = false;
+      };
+    }
+    setPreviewSpinner(true);
+    const timer = setTimeout(async () => {
+      try {
+        const bytes = await generateInvoicePdf(await getLh(), draft.data);
+        if (!current) return;
+        const url = URL.createObjectURL(
+          new Blob([bytes], { type: "application/pdf" }),
+        );
+        urlRef.current = url;
+        setPreviewResult({ draft, url });
+        setPreviewIssue("");
+      } catch (error) {
+        if (current)
+          setPreviewIssue(error.message || "Unable to render preview.");
+      } finally {
+        if (current) setPreviewSpinner(false);
+      }
+    }, 350);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [draft, getLh]);
   useEffect(
     () => () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     },
     [],
-  ); // eslint-disable-line
+  );
 
   // ── Item management ──────────────────────────────────────────────
 
@@ -1215,6 +1294,29 @@ const InvoiceGenerator = () => {
     if (!setNavSlot) return;
     setNavSlot(
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+        {lastIssued && (
+          <button
+            type="button"
+            className="st-btn"
+            style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
+            disabled={busy}
+            title={
+              "Download " +
+              lastIssued.number +
+              " again without consuming another number"
+            }
+            onClick={() => {
+              try {
+                downloadInvoicePdf(lastIssued.bytes, lastIssued.number);
+                showToast("Re-downloaded " + lastIssued.number + ".");
+              } catch (error) {
+                showToast("Download failed: " + error.message);
+              }
+            }}
+          >
+            Re-download last
+          </button>
+        )}
         <button
           className="st-btn st-btn--gold"
           style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
@@ -1235,84 +1337,110 @@ const InvoiceGenerator = () => {
       </div>,
     );
     return () => setNavSlot(null);
-  }, [busy, setNavSlot]);
+  }, [busy, lastIssued, setNavSlot, showToast]);
 
   // ── PDF generation ───────────────────────────────────────────────
 
   async function generatePDF() {
-    if (!clientName.trim()) {
-      showToast("Please enter a client name before generating.");
+    if (issuingRef.current) return;
+    if (sequenceState.error) {
+      showToast(sequenceState.error);
       return;
     }
-    if (!minaalGST.trim()) {
-      showToast("Please enter your Supplier GSTIN before generating.");
+    if (!clientName.trim() || !invoiceNo.trim() || !invoiceDate) {
+      showToast("Enter the client name, invoice number and invoice date.");
       return;
     }
+    if (!VALID_INVOICE_NUMBER.test(invoiceNo.trim())) {
+      showToast(
+        "Invoice number must be 1–16 letters, digits, slashes or hyphens.",
+      );
+      return;
+    }
+    if (!minaalGST.trim() || !placeOfSupply.trim()) {
+      showToast("Enter the supplier GSTIN and place of supply.");
+      return;
+    }
+    if (draft.previewError) {
+      showToast(draft.previewError);
+      return;
+    }
+    if (draft.partialCount) {
+      showToast(
+        "Complete or remove incomplete line items in included sections.",
+      );
+      return;
+    }
+    if (
+      includeCampaign &&
+      !campaignRef.trim() &&
+      !campaignFrom &&
+      !campaignTo
+    ) {
+      showToast("Enter campaign details or uncheck the Campaign section.");
+      return;
+    }
+    if (
+      includeCampaign &&
+      campaignFrom &&
+      campaignTo &&
+      campaignTo < campaignFrom
+    ) {
+      showToast("Campaign end date cannot be before the start date.");
+      return;
+    }
+    if (includeBank && !bankComplete(bank)) {
+      showToast(
+        "Replace bank placeholders, or uncheck Bank details to omit them.",
+      );
+      return;
+    }
+    if (includeTerms && terms.some((term) => !term.trim())) {
+      showToast("Complete all four terms, or uncheck Terms and conditions.");
+      return;
+    }
+    issuingRef.current = true;
     setBusy(true);
+    let issued = null;
     try {
-      const lhBytes = await fetch("/studio/LetterHead.pdf").then((r) => {
-        if (!r.ok)
-          throw new Error("Letterhead not found at /studio/LetterHead.pdf");
-        return r.arrayBuffer();
-      });
-
-      const invoiceData = {
-        invoiceNo,
+      issued = await issueNumberedInvoice(
         invoiceDate,
-        dueDate: paymentDueDate || undefined,
-        supplier: { name: "Minaal Publicity", gstin: minaalGST },
-        client: {
-          name: clientName,
-          address: clientAddress || "",
-          gstin: clientGST || undefined,
-          state: clientState || undefined,
-        },
-        placeOfSupply,
-        reverseCharge: reverseCharge === "Yes",
-        poReference: poNumber || undefined,
-        campaign: campaignRef || undefined,
-        billingFrom: campaignFrom || undefined,
-        billingTo: campaignTo || undefined,
-        mediaItems: mediaItems.map((it) => ({
-          description: it.name,
-          details: it.detail || undefined,
-          sac: it.sac || "998366",
-          quantity: Number.parseFloat(it.qty) || 1,
-          duration: Number.parseFloat(it.duration) || 1,
-          billingBasis: it.unit === "fixed" ? "fixed" : it.unit || "month",
-          rate: parseAmt(it.rate),
-          gstRate: parseAmt(it.gst),
-        })),
-        productionItems: productionItems.map((it) => ({
-          description: it.name,
-          details: it.detail || undefined,
-          hsnSac: it.sac || "",
-          quantity: Number.parseFloat(it.qty) || 1,
-          unit: it.unit || "job",
-          rate: parseAmt(it.rate),
-          gstRate: parseAmt(it.gst),
-        })),
-        discountAmount: parseAmt(globalDiscount),
-        taxMode: gstMode,
-        bank:
-          bankBeneficiary || bankName || bankAccount || bankIFSC
-            ? {
-                beneficiary: bankBeneficiary || "Minaal Publicity",
-                bankName: bankName || "",
-                accountNo: bankAccount || "",
-                ifsc: bankIFSC || "",
-              }
-            : undefined,
-        terms: paymentTerms.split("\n").filter((t) => t.trim()),
-      };
-
-      const bytes = await generateInvoicePdf(lhBytes, invoiceData);
-      downloadInvoicePdf(bytes, invoiceNo);
-      showToast("Invoice downloaded.");
+        clientName,
+        clientGST,
+        async (number) =>
+          generateInvoicePdf(await getLh(), {
+            ...draft.data,
+            invoiceNo: number,
+          }),
+        manualInvoiceNo,
+      );
+      setLastIssued(issued);
+      // A manual number is a one-invoice override. Return to automatic
+      // numbering for the next new invoice.
+      setManualInvoiceNo(null);
+      // Update the preview to display the next available invoice number.
+      setSequenceRevision((value) => value + 1);
+      downloadInvoicePdf(issued.bytes, issued.number);
+      showToast(
+        "Invoice " +
+          issued.number +
+          " generated. Next serial: " +
+          (issued.sequence < MAX_INVOICE_SEQUENCE
+            ? String(issued.sequence + 1).padStart(4, "0")
+            : "exhausted") +
+          ".",
+      );
     } catch (err) {
       console.error(err);
-      showToast("PDF generation failed: " + err.message);
+      if (issued) {
+        showToast(
+          "Invoice " + issued.number + " was issued. Use Re-download last.",
+        );
+      } else {
+        showToast("PDF generation failed: " + err.message);
+      }
     } finally {
+      issuingRef.current = false;
       setBusy(false);
     }
   }
@@ -1322,21 +1450,18 @@ const InvoiceGenerator = () => {
   // ── Line item rows ───────────────────────────────────────────────
 
   return (
-    <div className="inv-page">
+    <div className="inv-page inv-page--wide-preview">
+      <style>{INVOICE_LAYOUT_CSS}</style>
       {/* ── Left: scrollable form ── */}
       <div className="inv-editor-col">
         <div className="inv-editor">
           {/* Client & Invoice Details */}
-          <div className="inv-card">
-            <div className="inv-section-head">
-              <div className="inv-hicon">▥</div>
-              <div>
-                <h2 className="inv-h2">Client &amp; invoice details</h2>
-                <p className="inv-sub">
-                  Billing recipient and invoice information
-                </p>
-              </div>
-            </div>
+          <InvoiceSection
+            title="Client & invoice details"
+            icon="▥"
+            defaultOpen
+            description="Billing recipient and invoice information"
+          >
             <div className="inv-card-body">
               <div className="inv-2col">
                 <div className="inv-field inv-span">
@@ -1595,10 +1720,57 @@ const InvoiceGenerator = () => {
                   <input
                     className="st-field__input"
                     style={{ fontSize: 12, minHeight: 34, padding: "7px 8px" }}
-                    maxLength={16}
                     value={invoiceNo}
-                    onChange={(e) => setInvoiceNo(e.target.value)}
+                    placeholder="Auto-generated from client and date"
+                    maxLength={16}
+                    disabled={busy}
+                    onChange={(e) => setManualInvoiceNo(e.target.value)}
+                    aria-label="Invoice number"
+                    aria-invalid={Boolean(
+                      invoiceNo && !VALID_INVOICE_NUMBER.test(invoiceNo.trim()),
+                    )}
                   />
+                  {manualInvoiceNo !== null && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                      }}
+                    >
+                      <span style={{ fontSize: 11, color: "#777" }}>
+                        Manual override
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setManualInvoiceNo(null)}
+                        style={{
+                          background: "none",
+                          border: 0,
+                          padding: 0,
+                          color: "#9b6c00",
+                          fontSize: 11,
+                          textDecoration: "underline",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Use auto number
+                      </button>
+                    </div>
+                  )}
+                  {sequenceState.error ? (
+                    <span style={{ fontSize: 11, color: "#b42318" }}>
+                      {sequenceState.error}
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: 11, color: "#777" }}>
+                      FY {invoiceFinancialYear(invoiceDate)} · Next serial{" "}
+                      {String(sequenceState.next).padStart(4, "0")} · Saved in
+                      this browser
+                    </span>
+                  )}
                 </div>
                 <div className="inv-field">
                   <label className="inv-label">PO / work order reference</label>
@@ -1646,19 +1818,15 @@ const InvoiceGenerator = () => {
                 </div>
               </div>
             </div>
-          </div>
+          </InvoiceSection>
 
           {/* Campaign Details */}
-          <div className="inv-card">
-            <div className="inv-section-head">
-              <div className="inv-hicon">▦</div>
-              <div>
-                <h2 className="inv-h2">Campaign details</h2>
-                <p className="inv-sub">
-                  Set the campaign name and billing period
-                </p>
-              </div>
-            </div>
+          <InvoiceSection
+            title="Campaign details"
+            icon="▦"
+            included={includeCampaign}
+            onIncludedChange={setIncludeCampaign}
+          >
             <div className="inv-card-body">
               <div className="inv-field" style={{ marginBottom: 11 }}>
                 <label className="inv-label">Campaign name / reference</label>
@@ -1693,25 +1861,20 @@ const InvoiceGenerator = () => {
                 </div>
               </div>
             </div>
-          </div>
+          </InvoiceSection>
 
           {/* Media Rental Charges */}
-          <div className="inv-card">
-            <div className="inv-section-head">
-              <div className="inv-hicon">▤</div>
-              <div style={{ minWidth: 0 }}>
-                <h2 className="inv-h2">Media rental charges</h2>
-                <p className="inv-sub">
-                  Hoardings, kiosks and media placements
-                </p>
-              </div>
-              <button
-                className="inv-add-site-btn"
-                onClick={() => setMediaItems((p) => [...p, newMediaItem()])}
-              >
-                + Add site
-              </button>
-            </div>
+          <InvoiceSection
+            title="Media rental charges"
+            icon="▤"
+            defaultOpen
+            included={includeMedia}
+            onIncludedChange={setIncludeMedia}
+            action={{
+              label: "+ Add site",
+              onClick: () => setMediaItems((p) => [...p, newMediaItem()]),
+            }}
+          >
             <div className="inv-line-list">
               {mediaItems.map((r, i) => (
                 <MediaLine
@@ -1720,6 +1883,7 @@ const InvoiceGenerator = () => {
                   idx={i}
                   onUpdate={updMedia}
                   onRemove={remMedia}
+                  sharedSac={sharedSac}
                 />
               ))}
               {!mediaItems.length && (
@@ -1738,25 +1902,19 @@ const InvoiceGenerator = () => {
               <span>Media rental subtotal</span>
               <strong>{fmtMoney(mediaSubtotal)}</strong>
             </div>
-          </div>
+          </InvoiceSection>
 
           {/* Printing & Mounting */}
-          <div className="inv-card">
-            <div className="inv-section-head">
-              <div className="inv-hicon">▧</div>
-              <div style={{ minWidth: 0 }}>
-                <h2 className="inv-h2">Printing &amp; mounting charges</h2>
-                <p className="inv-sub">
-                  Production, installation and associated services
-                </p>
-              </div>
-              <button
-                className="inv-add-site-btn"
-                onClick={() => setProductionItems((p) => [...p, newProdItem()])}
-              >
-                + Add charge
-              </button>
-            </div>
+          <InvoiceSection
+            title="Printing & mounting charges"
+            icon="▧"
+            included={includeProduction}
+            onIncludedChange={setIncludeProduction}
+            action={{
+              label: "+ Add charge",
+              onClick: () => setProductionItems((p) => [...p, newProdItem()]),
+            }}
+          >
             <div className="inv-line-list">
               {productionItems.map((r, i) => (
                 <ProdLine
@@ -1765,6 +1923,7 @@ const InvoiceGenerator = () => {
                   idx={i}
                   onUpdate={updProd}
                   onRemove={remProd}
+                  sharedSac={sharedSac}
                 />
               ))}
               {!productionItems.length && (
@@ -1783,143 +1942,147 @@ const InvoiceGenerator = () => {
               <span>Production subtotal</span>
               <strong>{fmtMoney(productionSubtotal)}</strong>
             </div>
-          </div>
+          </InvoiceSection>
 
-          {/* Payment & billing terms */}
-          <div className="inv-card">
-            <div className="inv-section-head">
-              <div className="inv-hicon">✎</div>
-              <div>
-                <h2 className="inv-h2">Payment &amp; billing terms</h2>
-                <p className="inv-sub">Appears at the bottom of your invoice</p>
-              </div>
-            </div>
-            <div className="inv-card-body">
-              <div className="inv-field" style={{ marginBottom: 12 }}>
-                <label className="inv-label">Terms and conditions</label>
-                <textarea
-                  className="st-field__textarea"
-                  style={{ fontSize: 12, padding: "7px 8px", minHeight: 70 }}
-                  rows={3}
-                  value={terms}
-                  onChange={(e) => setTerms(e.target.value)}
+          <InvoiceSection
+            title="Supplier details"
+            icon="▥"
+            description={
+              minaalGST
+                ? "GSTIN and common SAC code"
+                : "Enter supplier GSTIN and common SAC code"
+            }
+          >
+            <div className="inv-card-body inv-2col">
+              <div className="inv-field inv-span">
+                <label className="inv-label">Supplier GSTIN (Minaal) *</label>
+                <input
+                  className="st-field__input"
+                  style={{ fontSize: 12, minHeight: 34, padding: "7px 8px" }}
+                  maxLength={15}
+                  placeholder="Enter Minaal GSTIN"
+                  value={minaalGST}
+                  onChange={(e) => setMinaalGST(e.target.value.toUpperCase())}
                 />
               </div>
-              {/* Collapsible supplier/bank details */}
-              <div className="inv-supplier-section">
-                <button
-                  className="inv-supplier-toggle"
-                  onClick={() => setSupplierOpen((o) => !o)}
-                >
-                  <span>▥ Supplier &amp; bank details</span>
-                  <span
-                    style={{
-                      marginLeft: "auto",
-                      fontSize: 10,
-                      color: "var(--st-muted)",
-                    }}
-                  >
-                    Business profile
-                  </span>
-                  <span style={{ fontSize: 10 }}>
-                    {supplierOpen ? "▲" : "▼"}
-                  </span>
-                </button>
-                {supplierOpen && (
-                  <div className="inv-2col" style={{ paddingTop: 11 }}>
-                    <div className="inv-field inv-span">
-                      <label className="inv-label">
-                        Supplier GSTIN (Minaal)
-                      </label>
-                      <input
-                        className="st-field__input"
-                        style={{
-                          fontSize: 12,
-                          minHeight: 34,
-                          padding: "7px 8px",
-                        }}
-                        maxLength={15}
-                        placeholder="Enter Minaal GSTIN"
-                        value={minaalGST}
-                        onChange={(e) =>
-                          setMinaalGST(e.target.value.toUpperCase())
-                        }
-                      />
-                    </div>
-                    <div className="inv-field">
-                      <label className="inv-label">Beneficiary</label>
-                      <input
-                        className="st-field__input"
-                        style={{
-                          fontSize: 12,
-                          minHeight: 34,
-                          padding: "7px 8px",
-                        }}
-                        value={bankBeneficiary}
-                        onChange={(e) => setBankBeneficiary(e.target.value)}
-                      />
-                    </div>
-                    <div className="inv-field">
-                      <label className="inv-label">Bank / branch</label>
-                      <input
-                        className="st-field__input"
-                        style={{
-                          fontSize: 12,
-                          minHeight: 34,
-                          padding: "7px 8px",
-                        }}
-                        placeholder="Bank and branch"
-                        value={bankName}
-                        onChange={(e) => setBankName(e.target.value)}
-                      />
-                    </div>
-                    <div className="inv-field">
-                      <label className="inv-label">Account number</label>
-                      <input
-                        className="st-field__input"
-                        style={{
-                          fontSize: 12,
-                          minHeight: 34,
-                          padding: "7px 8px",
-                        }}
-                        placeholder="Account number"
-                        value={bankAccount}
-                        onChange={(e) => setBankAccount(e.target.value)}
-                      />
-                    </div>
-                    <div className="inv-field">
-                      <label className="inv-label">IFSC</label>
-                      <input
-                        className="st-field__input"
-                        style={{
-                          fontSize: 12,
-                          minHeight: 34,
-                          padding: "7px 8px",
-                        }}
-                        placeholder="IFSC code"
-                        value={bankIFSC}
-                        onChange={(e) => setBankIFSC(e.target.value)}
-                      />
-                    </div>
-                    <div className="inv-field">
-                      <label className="inv-label">Payment terms</label>
-                      <textarea
-                        className="st-field__textarea"
-                        style={{
-                          fontSize: 12,
-                          padding: "7px 8px",
-                          minHeight: 56,
-                        }}
-                        rows={2}
-                        value={paymentTerms}
-                        onChange={(e) => setPaymentTerms(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                )}
+              <div className="inv-field inv-span">
+                <label className="inv-label">Common SAC code *</label>
+                <input
+                  className="st-field__input"
+                  style={{ fontSize: 12, minHeight: 34, padding: "7px 8px" }}
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={sharedSac}
+                  onChange={(e) =>
+                    setSharedSac(e.target.value.replace(/\D/g, ""))
+                  }
+                />
+                <span style={{ fontSize: 11, color: "var(--st-muted,#777)" }}>
+                  Used for both hoarding rental and printing / mounting. Verify
+                  the applicable classification.
+                </span>
               </div>
             </div>
-          </div>
+          </InvoiceSection>
+
+          <InvoiceSection
+            title="Bank details"
+            icon="▥"
+            description={
+              bankComplete(bank)
+                ? undefined
+                : "Replace placeholders before issuing"
+            }
+            included={includeBank}
+            onIncludedChange={setIncludeBank}
+          >
+            <div className="inv-card-body">
+              <div className="inv-2col">
+                {[
+                  ["beneficiary", "Beneficiary"],
+                  ["bankName", "Bank / branch"],
+                  ["accountNo", "Account number"],
+                  ["ifsc", "IFSC"],
+                ].map(([key, label]) => (
+                  <div className="inv-field" key={key}>
+                    <label className="inv-label">{label}</label>
+                    <input
+                      className="st-field__input"
+                      style={{
+                        fontSize: 12,
+                        minHeight: 34,
+                        padding: "7px 8px",
+                      }}
+                      value={bank[key]}
+                      onFocus={(e) => {
+                        if (isBankPlaceholder(bank[key])) e.target.select();
+                      }}
+                      onChange={(e) => updateBank(key, e.target.value)}
+                    />
+                  </div>
+                ))}
+              </div>
+              {includeBank && !bankComplete(bank) && (
+                <p style={{ fontSize: 11, color: "#a66b00", margin: "8px 0" }}>
+                  Placeholder bank details are shown for preview only. Replace
+                  them before issuing an invoice, or uncheck this section.
+                </p>
+              )}
+              <button
+                type="button"
+                className="inv-add-site-btn"
+                style={{ marginTop: 8 }}
+                onClick={saveBankDefaults}
+              >
+                Save bank details as default
+              </button>
+              <span
+                style={{
+                  display: "block",
+                  fontSize: 11,
+                  color: "var(--st-muted,#777)",
+                  marginTop: 5,
+                }}
+              >
+                Saved defaults apply to future invoices on this browser. Edits
+                remain possible.
+              </span>
+            </div>
+          </InvoiceSection>
+
+          <InvoiceSection
+            title="Terms and conditions"
+            icon="✎"
+            included={includeTerms}
+            onIncludedChange={setIncludeTerms}
+          >
+            <div className="inv-card-body">
+              {terms.map((term, index) => (
+                <div
+                  className="inv-term-field inv-field"
+                  key={index}
+                  style={{ marginBottom: 9 }}
+                >
+                  <span>{index + 1}.</span>
+                  <textarea
+                    aria-label={"Term " + (index + 1)}
+                    className="st-field__textarea"
+                    style={{ fontSize: 12, padding: "7px 8px", minHeight: 45 }}
+                    rows={2}
+                    value={term}
+                    maxLength={300}
+                    onChange={(e) =>
+                      setTerms((previous) =>
+                        previous.map((value, i) =>
+                          i === index ? e.target.value : value,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          </InvoiceSection>
         </div>
         {/* /inv-editor */}
       </div>
@@ -1965,11 +2128,13 @@ const InvoiceGenerator = () => {
             </div>
           </div>
           <div className="inv-preview-totals-row">
-            <div className="inv-pchip">
-              <span>Media</span>
-              <b>{fmtMoney(mediaSubtotal)}</b>
-            </div>
-            {productionSubtotal > 0 && (
+            {draft.data.mediaItems.length > 0 && (
+              <div className="inv-pchip">
+                <span>Media</span>
+                <b>{fmtMoney(mediaSubtotal)}</b>
+              </div>
+            )}
+            {draft.data.productionItems.length > 0 && (
               <div className="inv-pchip">
                 <span>Production</span>
                 <b>{fmtMoney(productionSubtotal)}</b>
@@ -2025,12 +2190,21 @@ const InvoiceGenerator = () => {
           </button>
         </div>
 
+        {draft.partialCount > 0 && (
+          <div
+            role="status"
+            style={{ padding: "5px 12px", fontSize: 11, color: "#a66b00" }}
+          >
+            Complete or remove {draft.partialCount} incomplete line item(s)
+            before downloading.
+          </div>
+        )}
         {/* Live PDF preview */}
         <div className="inv-preview-scroll">
           {previewUrl ? (
             <iframe
               key={previewUrl}
-              src={previewUrl}
+              src={previewUrl + "#view=FitH&navpanes=0"}
               className="inv-preview-iframe"
               title="Invoice PDF Preview"
             />
@@ -2038,7 +2212,8 @@ const InvoiceGenerator = () => {
             <div className="inv-preview-empty">
               {previewSpinner
                 ? "Rendering preview…"
-                : "Add at least one line item (with SAC code and rate) to see a live PDF preview."}
+                : previewIssue ||
+                  "Add at least one complete line item to see the live PDF preview."}
             </div>
           )}
           {previewSpinner && previewUrl && (

@@ -100,7 +100,7 @@ function ensureMandatorySlides(arr) {
 }
 
 // ── Default site list for address autocomplete ──────────────────
-const SITE_LIST = [
+export const SITE_LIST = [
   {
     label: "YAGNIK ROAD, NR. MALAVIYA CHOWK (PREMIUM SOLO) — 20×10 Backlit",
     address: "YAGNIK ROAD, NR. MALAVIYA CHOWK (PREMIUM SOLO)",
