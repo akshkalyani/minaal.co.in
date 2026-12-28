@@ -1,6 +1,6 @@
 import React from "react";
 import { Button, Eyebrow, Section } from "../ui";
-import { useIsMobile } from "../../hooks/useMediaQuery";
+import { useIsMobile } from "../../../shared/hooks/useMediaQuery";
 
 /**
  * CTASection — full-width accent band closing out a page.

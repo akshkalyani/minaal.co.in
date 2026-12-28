@@ -1,6 +1,6 @@
 // Credentials live on the server (api/auth/*). The browser only caches "who am I"
 // for rendering; the HttpOnly session cookie is the real authority.
-const SESSION_KEY = 'mn_studio_session';
+const SESSION_KEY = "mn_studio_session";
 
 const cache = (session) => {
   if (session) sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
@@ -9,18 +9,18 @@ const cache = (session) => {
 };
 
 export async function login(email, password) {
-  const res = await fetch('/api/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  const res = await fetch("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
   });
   if (res.status === 401) return null;
-  if (!res.ok) throw new Error('Login failed');
+  if (!res.ok) throw new Error("Login failed");
   return cache(await res.json());
 }
 
 export async function fetchSession() {
-  const res = await fetch('/api/auth/me');
+  const res = await fetch("/api/auth/me");
   return cache(res.ok ? await res.json() : null);
 }
 
@@ -35,5 +35,5 @@ export function getSession() {
 
 export function logout() {
   cache(null);
-  return fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  return fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
 }

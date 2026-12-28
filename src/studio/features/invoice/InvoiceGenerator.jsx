@@ -6,14 +6,15 @@ import React, {
   useMemo,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import { getSession } from "../../admin/auth";
-import { useNavActions } from "../../admin/NavActionsContext";
+import { getSession } from "../../auth/auth";
+import { useNavActions } from "../../context/NavActionsContext";
 import {
   generateInvoicePdf,
   downloadInvoicePdf,
   calculateInvoice,
 } from "./invoicePdf";
-import { SITE_LIST } from "./PPTGenerator";
+import { SITE_LIST } from "../../../shared/data/siteList";
+import { studioPath } from "../../studioPaths";
 
 // ── GST state-code map ───────────────────────────────────────────
 const GST_STATES = {
@@ -472,7 +473,7 @@ const INVOICE_LAYOUT_CSS = `
 `;
 
 // ── Local site directory autocomplete ─────────────────────────────
-// The existing PPTGenerator exports SITE_LIST; use that exact list for invoices.
+// Same inventory the proposal builder uses (shared/data/siteList).
 const normalizeSiteText = (value) =>
   String(value ?? "")
     .toLowerCase()
@@ -905,7 +906,7 @@ const InvoiceGenerator = () => {
 
   // CEO guard
   useEffect(() => {
-    if (session?.role !== "ceo") navigate("/studio/ppt", { replace: true });
+    if (session?.role !== "ceo") navigate(studioPath("ppt"), { replace: true });
   }, [session, navigate]);
 
   useEffect(() => {

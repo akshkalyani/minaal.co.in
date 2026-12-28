@@ -2,7 +2,7 @@ import React from "react";
 import { useLocation } from "react-router-dom";
 import { Container, Eyebrow } from "../ui";
 import { NAV_LINKS } from "../../data/site";
-import { useIsMobile } from "../../hooks/useMediaQuery";
+import { useIsMobile } from "../../../shared/hooks/useMediaQuery";
 
 /**
  * PageHero — inner-page header: breadcrumb, display title, lead and page index.

@@ -1,9 +1,10 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { MdLogout, MdSlideshow, MdReceiptLong } from 'react-icons/md';
-import { getSession, logout } from '../../admin/auth';
-import { NavActionsContext } from '../../admin/NavActionsContext';
-import '../../styles/studio.css';
+import React, { useState, useRef, useEffect } from "react";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { MdLogout, MdSlideshow, MdReceiptLong } from "react-icons/md";
+import { getSession, logout } from "./auth/auth";
+import { NavActionsContext } from "./context/NavActionsContext";
+import "../styles/studio.css";
+import { studioPath } from "./studioPaths";
 
 const StudioLayout = () => {
   const session = getSession();
@@ -14,7 +15,7 @@ const StudioLayout = () => {
 
   const handleLogout = () => {
     logout();
-    navigate('/studio', { replace: true });
+    navigate(studioPath(), { replace: true });
   };
 
   useEffect(() => {
@@ -24,11 +25,14 @@ const StudioLayout = () => {
         setAvatarOpen(false);
       }
     };
-    document.addEventListener('click', handler);
-    return () => document.removeEventListener('click', handler);
+    document.addEventListener("click", handler);
+    return () => document.removeEventListener("click", handler);
   }, [avatarOpen]);
 
-  const avatarLetter = (session?.name || session?.role || session?.email || 'M')[0].toUpperCase();
+  const avatarLetter = (session?.name ||
+    session?.role ||
+    session?.email ||
+    "M")[0].toUpperCase();
 
   return (
     <>
@@ -47,12 +51,22 @@ const StudioLayout = () => {
             </div>
 
             <nav className="st-topnav__nav">
-              <NavLink to="/studio/ppt" className={({ isActive }) => `st-tnav-link${isActive ? ' st-tnav-link--active' : ''}`}>
+              <NavLink
+                to={studioPath("/ppt")}
+                className={({ isActive }) =>
+                  `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
+                }
+              >
                 <MdSlideshow size={15} />
                 Proposal Builder
               </NavLink>
-              {session?.role === 'ceo' && (
-                <NavLink to="/studio/invoice" className={({ isActive }) => `st-tnav-link${isActive ? ' st-tnav-link--active' : ''}`}>
+              {session?.role === "ceo" && (
+                <NavLink
+                  to={studioPath("/invoice")}
+                  className={({ isActive }) =>
+                    `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
+                  }
+                >
                   <MdReceiptLong size={15} />
                   Invoice
                 </NavLink>
@@ -74,11 +88,18 @@ const StudioLayout = () => {
                 {avatarOpen && (
                   <div className="st-avatar-dropdown">
                     <div className="st-avatar-dd__info">
-                      <span className="st-avatar-dd__name">{session?.name || session?.role}</span>
-                      <span className="st-avatar-dd__email">{session?.email}</span>
+                      <span className="st-avatar-dd__name">
+                        {session?.name || session?.role}
+                      </span>
+                      <span className="st-avatar-dd__email">
+                        {session?.email}
+                      </span>
                     </div>
                     <div className="st-avatar-dd__divider" />
-                    <button className="st-avatar-dd__logout" onClick={handleLogout}>
+                    <button
+                      className="st-avatar-dd__logout"
+                      onClick={handleLogout}
+                    >
                       <MdLogout size={14} />
                       Log out
                     </button>

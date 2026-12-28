@@ -7,7 +7,7 @@ import {
   StatsBar,
 } from "../components/sections";
 import { ABOUT_STATS, PROCESS_STEPS } from "../data/site";
-import { useIsMobile } from "../hooks/useMediaQuery";
+import { useIsMobile } from "../../shared/hooks/useMediaQuery";
 import { ParallaxImage } from "../components/scroll";
 
 const PILLARS = [

@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { Button, Eyebrow, FilterTabs, Section } from "../components/ui";
 import { CTASection, LogoTile, PageHero } from "../components/sections";
 import { CLIENTS, INDUSTRIES } from "../data/site";
-import { useIsMobile } from "../hooks/useMediaQuery";
+import { useIsMobile } from "../../shared/hooks/useMediaQuery";
 import { useSmoothScroll } from "../components/scroll";
 
 // Phone layout shows the first dozen logos until the visitor asks for the rest

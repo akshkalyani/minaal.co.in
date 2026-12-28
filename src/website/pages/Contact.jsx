@@ -2,7 +2,7 @@ import React from "react";
 import { Button, Eyebrow, Section } from "../components/ui";
 import { EnquiryForm, InfoBlock, PageHero } from "../components/sections";
 import { CONTACT, PHOTOS } from "../data/site";
-import { useIsMobile } from "../hooks/useMediaQuery";
+import { useIsMobile } from "../../shared/hooks/useMediaQuery";
 import { ParallaxImage } from "../components/scroll";
 
 const DesktopContact = () => (

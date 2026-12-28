@@ -9,7 +9,7 @@ import {
   ServiceCard,
 } from "../components/sections";
 import { FEATURED_SERVICE, PROCESS_STEPS, SERVICES } from "../data/site";
-import { useIsMobile } from "../hooks/useMediaQuery";
+import { useIsMobile } from "../../shared/hooks/useMediaQuery";
 
 const DesktopServices = ({ onSelect }) => (
   <>

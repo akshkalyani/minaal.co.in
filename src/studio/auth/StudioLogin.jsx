@@ -1,32 +1,33 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { login, getSession } from '../../admin/auth';
-import '../../styles/studio.css';
+import React, { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { login, getSession } from "./auth";
+import "../../styles/studio.css";
+import { studioPath } from "../studioPaths";
 
 const StudioLogin = () => {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (getSession()) navigate('/studio/ppt', { replace: true });
+    if (getSession()) navigate(studioPath("/ppt"), { replace: true });
   }, [navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    setError("");
     setLoading(true);
     try {
       const session = await login(email, password);
       if (session) {
-        navigate('/studio/ppt', { replace: true });
+        navigate(studioPath("/ppt"), { replace: true });
       } else {
-        setError('Invalid credentials. Please check and try again.');
+        setError("Invalid credentials. Please check and try again.");
       }
     } catch {
-      setError('Something went wrong. Please try again.');
+      setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -39,30 +40,36 @@ const StudioLogin = () => {
           <span className="st-login__logo">MINAAL</span>
           <span className="st-login__badge">STUDIO</span>
         </div>
-        <p className="st-login__tagline">Internal workspace · Authorised access only</p>
+        <p className="st-login__tagline">
+          Internal workspace · Authorised access only
+        </p>
 
         <form onSubmit={handleSubmit} className="st-login__form">
           <div className="st-field">
-            <label className="st-field__label" htmlFor="st-email">Email</label>
+            <label className="st-field__label" htmlFor="st-email">
+              Email
+            </label>
             <input
               id="st-email"
               className="st-field__input"
               type="email"
               autoComplete="email"
               value={email}
-              onChange={e => setEmail(e.target.value)}
+              onChange={(e) => setEmail(e.target.value)}
               required
             />
           </div>
           <div className="st-field">
-            <label className="st-field__label" htmlFor="st-pass">Password</label>
+            <label className="st-field__label" htmlFor="st-pass">
+              Password
+            </label>
             <input
               id="st-pass"
               className="st-field__input"
               type="password"
               autoComplete="current-password"
               value={password}
-              onChange={e => setPassword(e.target.value)}
+              onChange={(e) => setPassword(e.target.value)}
               required
             />
           </div>
@@ -72,7 +79,7 @@ const StudioLogin = () => {
             type="submit"
             disabled={loading}
           >
-            {loading ? 'Verifying…' : 'Sign in'}
+            {loading ? "Verifying…" : "Sign in"}
           </button>
         </form>
       </div>

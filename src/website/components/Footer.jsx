@@ -3,7 +3,7 @@ import { Link, NavLink } from "react-router-dom";
 import { Container, Eyebrow } from "./ui";
 import { Brand } from "./Navbar";
 import { CONTACT, FOOTER_LINKS, NAV_LINKS, SOCIAL_LINKS } from "../data/site";
-import { useIsMobile } from "../hooks/useMediaQuery";
+import { useIsMobile } from "../../shared/hooks/useMediaQuery";
 
 const FooterColumn = ({ title, children }) => (
   <div className="mn-footer__col">

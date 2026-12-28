@@ -1,12 +1,12 @@
 import React, { useEffect } from "react";
-import ITNavbar from "../../components/IT/ITNavbar";
-import ITHero from "../../components/IT/ITHero";
-import ITServices from "../../components/IT/ITServices";
-import ITWhatsAppCRM from "../../components/IT/ITWhatsAppCRM";
-import ITProcess from "../../components/IT/ITProcess";
-import ITCTA from "../../components/IT/ITCTA";
-import ITFooter from "../../components/IT/ITFooter";
-import "../../components/IT/IT.css";
+import ITNavbar from "./components/ITNavbar";
+import ITHero from "./components/ITHero";
+import ITServices from "./components/ITServices";
+import ITWhatsAppCRM from "./components/ITWhatsAppCRM";
+import ITProcess from "./components/ITProcess";
+import ITCTA from "./components/ITCTA";
+import ITFooter from "./components/ITFooter";
+import "./components/IT.css";
 
 const ITHome = () => {
   useEffect(() => {

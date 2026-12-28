@@ -7,7 +7,7 @@ import {
   PORTFOLIO_FILTERS,
   PORTFOLIO_FILTERS_MOBILE,
 } from "../data/site";
-import { useIsMobile } from "../hooks/useMediaQuery";
+import { useIsMobile } from "../../shared/hooks/useMediaQuery";
 import { ParallaxImage } from "../components/scroll";
 
 const Portfolio = () => {
