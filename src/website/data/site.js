@@ -16,7 +16,7 @@ export const NAV_LINKS = [
 ];
 
 // Temporarily hidden: set to true to bring the IT Services links back into the navigation.
-// The /it page itself stays live.
+// The IT mini-site now lives on its own host (it.minaal.co.in); "/it" redirects there.
 export const SHOW_IT_SERVICES = false;
 
 export const CONTACT = {

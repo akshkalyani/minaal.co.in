@@ -10,6 +10,12 @@ import "./components/IT.css";
 
 const ITHome = () => {
   useEffect(() => {
+    // A font outage should not prevent the route stylesheet from loading.
+    const fonts = document.createElement("link");
+    fonts.rel = "stylesheet";
+    fonts.href =
+      "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Sora:wght@300;400;500;600;700;800&display=swap";
+    document.head.appendChild(fonts);
     document.title = "Minaal IT Solutions — Technology for Indian Business";
     const meta = document.querySelector('meta[name="description"]');
     if (meta) {
@@ -20,6 +26,7 @@ const ITHome = () => {
     }
     window.scrollTo(0, 0);
     return () => {
+      fonts.remove();
       document.title = "Minaal Publicity — Outdoor Advertising Experts";
     };
   }, []);

@@ -4,10 +4,12 @@ import "./App.css";
 import "./styles/minaal.css";
 import "./styles/scroll.css";
 import { isStudioHost } from "./studio/studioPaths";
+import { isITHost } from "./it/itPaths";
 
-// Lazy so the public site bundle never ships Studio code, and vice versa.
+// Lazy so the public site bundle never ships Studio/IT code, and vice versa.
 const WebsiteRoutes = lazy(() => import("./website/WebsiteRoutes.jsx"));
 const StudioRoutes = lazy(() => import("./studio/StudioRoutes.jsx"));
+const ITRoutes = lazy(() => import("./it/ITRoutes.jsx"));
 
 const PageLoader = () => (
   <div
@@ -29,7 +31,13 @@ function App() {
   return (
     <Router>
       <Suspense fallback={<PageLoader />}>
-        {isStudioHost ? <StudioRoutes /> : <WebsiteRoutes />}
+        {isStudioHost ? (
+          <StudioRoutes />
+        ) : isITHost ? (
+          <ITRoutes />
+        ) : (
+          <WebsiteRoutes />
+        )}
       </Suspense>
     </Router>
   );

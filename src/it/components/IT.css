@@ -2,8 +2,6 @@
    MINAAL IT — Holographic Chrome Design System
    ============================================================ */
 
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Sora:wght@300;400;500;600;700;800&display=swap");
-
 :root {
   /* Dark base */
   --it-bg: #07080f;

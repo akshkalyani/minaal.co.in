@@ -1,5 +1,5 @@
 import React from "react";
-import { Link } from "react-router-dom";
+import { mainPath } from "../itPaths";
 import { FaPhoneAlt, FaEnvelope, FaMapMarkerAlt } from "react-icons/fa";
 
 const QUICK_LINKS = ["Overview", "WhatsApp CRM", "Services", "About Minaal"];
@@ -52,8 +52,8 @@ const ITFooter = () => {
               from AI-powered CRMs to full-stack digital infrastructure. Part of
               the Minaal Group, trusted since 1999.
             </p>
-            <Link
-              to="/"
+            <a
+              href={mainPath("/")}
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -65,13 +65,13 @@ const ITFooter = () => {
                 letterSpacing: "0.5px",
                 transition: "var(--it-transition)",
               }}
-              onMouseEnter={(e) => (e.target.style.color = "var(--it-cyan)")}
+              onMouseEnter={(e) => (e.currentTarget.style.color = "var(--it-cyan)")}
               onMouseLeave={(e) =>
-                (e.target.style.color = "var(--it-text-dim)")
+                (e.currentTarget.style.color = "var(--it-text-dim)")
               }
             >
               ← Back to Minaal Advertising
-            </Link>
+            </a>
           </div>
 
           {/* Quick Links */}
@@ -103,7 +103,7 @@ const ITFooter = () => {
                       {label}
                     </button>
                   ) : (
-                    <Link to="/about">{label}</Link>
+                    <a href={mainPath("/about")}>{label}</a>
                   )}
                 </li>
               ))}
@@ -182,8 +182,8 @@ const ITFooter = () => {
             rights reserved.
           </p>
           <div style={{ display: "flex", gap: "1.5rem" }}>
-            <Link
-              to="/privacy-policy"
+            <a
+              href={mainPath("/privacy-policy")}
               style={{
                 color: "var(--it-text-dim)",
                 fontSize: "0.78rem",
@@ -192,9 +192,9 @@ const ITFooter = () => {
               }}
             >
               Privacy Policy
-            </Link>
-            <Link
-              to="/terms"
+            </a>
+            <a
+              href={mainPath("/terms")}
               style={{
                 color: "var(--it-text-dim)",
                 fontSize: "0.78rem",
@@ -203,7 +203,7 @@ const ITFooter = () => {
               }}
             >
               Terms
-            </Link>
+            </a>
           </div>
         </div>
       </div>

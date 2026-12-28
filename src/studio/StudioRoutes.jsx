@@ -5,12 +5,18 @@ import { studioPath } from "./studioPaths";
 const StudioLogin = lazy(() => import("./auth/StudioLogin.jsx"));
 const StudioGuard = lazy(() => import("./auth/StudioGuard.jsx"));
 const StudioLayout = lazy(() => import("./StudioLayout.jsx"));
-const PPTGenerator = lazy(() =>
-  import("./features/presentation/PPTGenerator.jsx"),
+const PPTGenerator = lazy(
+  () => import("./features/presentation/PPTGenerator.jsx"),
 );
-const InvoiceGenerator = lazy(() =>
-  import("./features/invoice/InvoiceGenerator.jsx"),
+const InvoiceGenerator = lazy(
+  () => import("./features/invoice/InvoiceGenerator.jsx"),
 );
+
+document
+  .querySelector('meta[name="robots"]')
+  ?.setAttribute("content", "noindex, nofollow");
+document.querySelector('link[rel="canonical"]')?.remove();
+document.title = "Minaal Studio";
 
 // Paths are relative so the same tree mounts at "/" on studio.minaal.co.in
 // and at "/studio/*" on the main site during local development.

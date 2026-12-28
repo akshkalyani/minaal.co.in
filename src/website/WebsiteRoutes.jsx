@@ -10,8 +10,37 @@ import Contact from "./pages/Contact.jsx";
 import CityAdvertisingPage from "./pages/seo/CityAdvertisingPage.jsx";
 
 // Standalone areas
-const ITHome = lazy(() => import("../it/ITHome.jsx"));
-const StudioRoutes = lazy(() => import("../studio/StudioRoutes.jsx"));
+function RedirectToStudio() {
+  React.useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const path = pathname.replace(/^\/studio(?=\/|$)/i, "") || "/";
+    window.location.replace(
+      `https://studio.minaal.co.in${path}${search}${hash}`,
+    );
+  }, []);
+  return null;
+}
+
+const StudioRoutes =
+  process.env.NODE_ENV === "development"
+    ? lazy(() => import("../studio/StudioRoutes.jsx"))
+    : RedirectToStudio;
+
+function RedirectToIT() {
+  React.useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const path = pathname.replace(/^\/it(?=\/|$)/i, "") || "/";
+    window.location.replace(
+      `https://it.minaal.co.in${path}${search}${hash}`,
+    );
+  }, []);
+  return null;
+}
+
+const ITRoutes =
+  process.env.NODE_ENV === "development"
+    ? lazy(() => import("../it/ITRoutes.jsx"))
+    : RedirectToIT;
 
 // SEO service pages
 const HoardingGujaratPage = lazy(
@@ -38,7 +67,8 @@ const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy.jsx"));
 
 const WebsiteRoutes = () => (
   <Routes>
-    <Route path="/it" element={<ITHome />} />
+    {/* Production serves IT from it.minaal.co.in; this path is for local development. */}
+    <Route path="/it/*" element={<ITRoutes />} />
 
     {/* Production serves Studio from studio.minaal.co.in; this path is for local development. */}
     <Route path="/studio/*" element={<StudioRoutes />} />

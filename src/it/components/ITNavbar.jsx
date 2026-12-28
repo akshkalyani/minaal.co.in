@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { itPath, mainPath } from "../itPaths";
 
 const ITNavbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
@@ -28,17 +28,20 @@ const ITNavbar = () => {
     <nav className={`it-navbar ${isScrolled ? "scrolled" : ""}`}>
       <div className="it-nav-container">
         {/* Logo */}
-        <Link
-          to="/it"
+        <a
+          href={itPath()}
           className="it-nav-logo"
-          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          onClick={(e) => {
+            e.preventDefault();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
         >
           <img src="/minaal-IT-logo.png" alt="Minaal IT" />
           <div className="it-nav-logo-text">
             <span className="it-nav-logo-main">MINAAL IT</span>
             <span className="it-nav-logo-sub">Technology Solutions</span>
           </div>
-        </Link>
+        </a>
 
         {/* Desktop Menu */}
         <div className={`it-nav-menu ${isMobileOpen ? "open" : ""}`}>
@@ -54,9 +57,9 @@ const ITNavbar = () => {
           <a href="tel:+919825076797" className="it-nav-cta">
             Get in Touch
           </a>
-          <Link to="/" className="it-nav-back">
+          <a href={mainPath("/")} className="it-nav-back">
             ← Main Site
-          </Link>
+          </a>
         </div>
 
         {/* Mobile Toggle */}

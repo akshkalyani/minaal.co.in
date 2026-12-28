@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
+import { studioPath } from "../studioPaths";
 import { fetchSession } from "./auth";
 
 const StudioGuard = () => {

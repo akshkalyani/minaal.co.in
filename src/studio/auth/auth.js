@@ -20,8 +20,13 @@ export async function login(email, password) {
 }
 
 export async function fetchSession() {
-  const res = await fetch("/api/auth/me");
-  return cache(res.ok ? await res.json() : null);
+  try {
+    const res = await fetch("/api/auth/me");
+    return cache(res.ok ? await res.json() : null);
+  } catch {
+    // Avoid bouncing back from login with a stale cached session.
+    return cache(null);
+  }
 }
 
 export function getSession() {

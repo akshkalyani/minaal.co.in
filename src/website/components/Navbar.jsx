@@ -53,9 +53,14 @@ const MobileMenu = ({ id }) => (
           {CONTACT.emails[0]}
         </a>
         {SHOW_IT_SERVICES && (
-          <Link to="/it" className="mn-menu__it">
+          <a
+            href="https://it.minaal.co.in"
+            className="mn-menu__it"
+            target="_blank"
+            rel="noreferrer"
+          >
             IT Services <ArrowUpRight size={14} />
-          </Link>
+          </a>
         )}
       </Container>
     </div>
@@ -98,9 +103,15 @@ const Navbar = () => {
             ))}
           </ul>
           {SHOW_IT_SERVICES && (
-            <Link to="/it" className="mn-nav__it" title="Minaal IT Services">
+            <a
+              href="https://it.minaal.co.in"
+              className="mn-nav__it"
+              title="Minaal IT Services"
+              target="_blank"
+              rel="noreferrer"
+            >
               IT Services <ArrowUpRight size={12} />
-            </Link>
+            </a>
           )}
           <Button to="/contact" className="mn-nav__cta">
             Get free quote
