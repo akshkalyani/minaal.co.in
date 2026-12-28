@@ -1,0 +1,121 @@
+import React, { useState, useRef, useEffect } from "react";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { MdLogout, MdSlideshow, MdReceiptLong } from "react-icons/md";
+import { getSession, logout } from "./auth/auth";
+import { NavActionsContext } from "./context/NavActionsContext";
+import "../styles/studio.css";
+import { studioPath } from "./studioPaths";
+
+const StudioLayout = () => {
+  const session = getSession();
+  const navigate = useNavigate();
+  const [navSlot, setNavSlot] = useState(null);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const avatarRef = useRef(null);
+
+  const handleLogout = () => {
+    logout();
+    navigate(studioPath(), { replace: true });
+  };
+
+  useEffect(() => {
+    if (!avatarOpen) return;
+    const handler = (e) => {
+      if (avatarRef.current && !avatarRef.current.contains(e.target)) {
+        setAvatarOpen(false);
+      }
+    };
+    document.addEventListener("click", handler);
+    return () => document.removeEventListener("click", handler);
+  }, [avatarOpen]);
+
+  const avatarLetter = (session?.name ||
+    session?.role ||
+    session?.email ||
+    "M")[0].toUpperCase();
+
+  return (
+    <>
+      <div className="st-mobile-wall">
+        <strong>Studio requires a desktop browser.</strong>
+        Please open this page on a laptop or desktop.
+      </div>
+
+      <NavActionsContext.Provider value={setNavSlot}>
+        <div className="st-shell">
+          <header className="st-topnav">
+            <div className="st-topnav__brand">
+              <span className="st-topnav__logo">MINAAL</span>
+              <span className="st-topnav__sep">/</span>
+              <span className="st-topnav__sub">STUDIO</span>
+            </div>
+
+            <nav className="st-topnav__nav">
+              <NavLink
+                to={studioPath("/ppt")}
+                className={({ isActive }) =>
+                  `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
+                }
+              >
+                <MdSlideshow size={15} />
+                Proposal Builder
+              </NavLink>
+              {session?.role === "ceo" && (
+                <NavLink
+                  to={studioPath("/invoice")}
+                  className={({ isActive }) =>
+                    `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
+                  }
+                >
+                  <MdReceiptLong size={15} />
+                  Invoice
+                </NavLink>
+              )}
+            </nav>
+
+            {navSlot && <div className="st-nav-actions">{navSlot}</div>}
+
+            <div className="st-topnav__user">
+              <div className="st-avatar-wrap" ref={avatarRef}>
+                <button
+                  className="st-topnav__avatar"
+                  onClick={() => setAvatarOpen((o) => !o)}
+                  aria-label="Account menu"
+                  aria-expanded={avatarOpen}
+                >
+                  {avatarLetter}
+                </button>
+                {avatarOpen && (
+                  <div className="st-avatar-dropdown">
+                    <div className="st-avatar-dd__info">
+                      <span className="st-avatar-dd__name">
+                        {session?.name || session?.role}
+                      </span>
+                      <span className="st-avatar-dd__email">
+                        {session?.email}
+                      </span>
+                    </div>
+                    <div className="st-avatar-dd__divider" />
+                    <button
+                      className="st-avatar-dd__logout"
+                      onClick={handleLogout}
+                    >
+                      <MdLogout size={14} />
+                      Log out
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+
+          <main className="st-main">
+            <Outlet />
+          </main>
+        </div>
+      </NavActionsContext.Provider>
+    </>
+  );
+};
+
+export default StudioLayout;

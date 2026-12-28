@@ -2157,7 +2157,7 @@
 }
 
 /* ===== PHONE LAYOUT — src/Reference/Minaal mobile =====
-   Keep the breakpoint in sync with MOBILE_QUERY in hooks/useMediaQuery.js */
+   Keep the breakpoint in sync with MOBILE_QUERY in shared/hooks/useMediaQuery.js */
 @media (max-width: 767px) {
   .mn-site {
     --mn-gutter: 1.5rem;
