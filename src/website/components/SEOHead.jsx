@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-const SEOHead = ({ title, description, canonical, image }) => {
+const SEOHead = ({ title, description, canonical, image, organization }) => {
     useEffect(() => {
 
         document.title = title;
@@ -60,6 +60,20 @@ const SEOHead = ({ title, description, canonical, image }) => {
         setMeta("twitter:title", title);
         setMeta("twitter:description", description);
 
+        if (organization) {
+            setProperty("og:site_name", organization.name);
+            setMeta("author", organization.name);
+            if (organization.keywords) setMeta("keywords", organization.keywords);
+            if (image) {
+                setMeta("twitter:image", image);
+                document.querySelector('meta[property="og:image:width"]')?.remove();
+                document.querySelector('meta[property="og:image:height"]')?.remove();
+            }
+            const business = document.querySelector('script[type="application/ld+json"]');
+            if (business) business.textContent = JSON.stringify(organization);
+            return;
+        }
+
         // structured data (VERY IMPORTANT)
         const ldJson = {
             "@context": "https://schema.org",
@@ -97,7 +111,7 @@ const SEOHead = ({ title, description, canonical, image }) => {
 
         script.innerHTML = JSON.stringify(ldJson);
 
-    }, [title, description, canonical, image]);
+    }, [title, description, canonical, image, organization]);
 
     return null;
 };

@@ -1,192 +1,97 @@
-import React, { useRef, useLayoutEffect } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import {
-  FaDesktop,
-  FaCloud,
-  FaEnvelope,
-  FaRobot,
-  FaWhatsapp,
-  FaChartBar,
-  FaIndustry,
-  FaGlobe,
-  FaShoppingCart,
-  FaSearch,
-} from "react-icons/fa";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
+  LuArrowUpRight, LuCloudCog, LuCodeXml, LuDatabaseZap, LuFactory,
+  LuGlobe, LuMessagesSquare, LuPlus, LuSearch, LuWorkflow,
+} from "react-icons/lu";
+import { Label } from "./ITMotion";
+import ITWhatsAppCRM from "./ITWhatsAppCRM";
 
-gsap.registerPlugin(ScrollTrigger);
-
-const SERVICES = [
+const services = [
   {
-    icon: <FaDesktop />,
-    name: "Business Suite Management",
-    desc: "End-to-end management of your business productivity suite — Google Workspace, Microsoft 365, and custom platforms unified under one roof.",
-    tags: ["Google Workspace", "M365", "Unified Dashboard"],
-    featured: false,
+    id: "it-tools", icon: LuCodeXml, title: "Custom tool development",
+    text: "Replace a spreadsheet your team has outgrown. We build quoting tools, approval flows, client portals, and dashboards around your existing process.",
   },
   {
-    icon: <FaCloud />,
-    name: "Business Hosting",
-    desc: "Enterprise-grade cloud hosting with 99.9% uptime SLA. Managed servers, auto-scaling, SSL, and daily backups included.",
-    tags: ["Cloud VPS", "Auto-Scale", "SSL / CDN"],
-    featured: false,
+    id: "it-ai", icon: LuWorkflow, title: "AI workflows & automation",
+    text: "Extract order details from emails and PDFs, classify support tickets, and draft replies. Your team can review exceptions before anything goes out.",
   },
   {
-    icon: <FaEnvelope />,
-    name: "Business Emails",
-    desc: "Professional branded email addresses for your entire team. Custom domains, spam filtering, and seamless device sync.",
-    tags: ["Branded Domain", "Collaboration", "Security"],
-    featured: false,
+    id: "it-erp", icon: LuDatabaseZap, title: "ERP systems",
+    text: "Connect purchasing, stock, sales, finance, and HR. Give each team a view of the same order, from the purchase request to final payment.",
   },
   {
-    icon: <FaRobot />,
-    name: "AI Chatbot",
-    desc: "Deploy intelligent chatbots that handle customer inquiries 24/7. Train on your business data, escalate to humans seamlessly.",
-    tags: ["GPT-Powered", "24/7 Support", "Custom Training"],
-    featured: false,
+    id: "it-factory", icon: LuFactory, title: "Factory software",
+    text: "Schedule jobs by machine, issue materials against a bill of materials, and record shift output. Track batches, downtime, quality checks, and dispatches.",
   },
   {
-    icon: <FaWhatsapp />,
-    name: "WhatsApp CRM",
-    desc: "India's most powerful WhatsApp-first AI CRM. Automate follow-ups, manage leads, broadcast campaigns, and close deals — all inside WhatsApp.",
-    tags: ["AI Automation", "Bulk Broadcast", "Lead Pipeline"],
-    featured: true,
-    badge: "FLAGSHIP",
+    id: "it-web", icon: LuGlobe, title: "Website development & eCommerce",
+    text: "Launch a company site, product catalogue, or online store. We build mobile layouts, content editing, inventory sync, and checkout with UPI and card payments.",
   },
   {
-    icon: <FaChartBar />,
-    name: "CRM Software",
-    desc: "Custom CRM solutions tailored to your sales process. Lead tracking, pipeline management, reporting, and team collaboration.",
-    tags: ["Lead Tracking", "Sales Pipeline", "Analytics"],
-    featured: false,
+    id: "it-seo", icon: LuSearch, title: "SEO & digital marketing",
+    text: "Find the searches that lead to real enquiries. We fix indexing issues, improve local listings, develop landing pages, and measure calls and form submissions.",
   },
   {
-    icon: <FaIndustry />,
-    name: "ERP Software",
-    desc: "Integrated ERP systems covering inventory, finance, HR, and operations. Built for Indian SMEs, scalable for enterprises.",
-    tags: ["Inventory", "Finance", "HR Module"],
-    featured: false,
+    id: "it-wacrm", icon: LuMessagesSquare, title: "WhatsApp CRM & chatbots",
+    text: "Route new leads to a shared inbox. Let a chatbot collect the brief, assign a salesperson, and schedule follow-ups in your CRM.",
   },
   {
-    icon: <FaGlobe />,
-    name: "Portfolio Websites",
-    desc: "Stunning, fast-loading portfolio and brochure websites. Designed to impress clients and convert visitors.",
-    tags: ["React / Next.js", "SEO Ready", "CMS Admin"],
-    featured: false,
-  },
-  {
-    icon: <FaShoppingCart />,
-    name: "eCommerce Platforms",
-    desc: "Full-featured online stores with payment gateways, inventory sync, order management, and mobile apps.",
-    tags: ["Razorpay", "COD / UPI", "Mobile App"],
-    featured: false,
-  },
-  {
-    icon: <FaSearch />,
-    name: "SEO & Digital Marketing",
-    desc: "Data-driven SEO strategies, Google Ads, and content marketing to put your business in front of the right audience.",
-    tags: ["Technical SEO", "Google Ads", "Content"],
-    featured: false,
+    id: "it-cloud", icon: LuCloudCog, title: "Cloud hosting & business email",
+    text: "Keep domains, branded email, backups, and hosting in one place. We set up Google Workspace or Microsoft 365 and manage access as your team changes.",
   },
 ];
 
-const ITServices = () => {
-  const sectionRef = useRef(null);
-  const trackRef = useRef(null);
-
-  useLayoutEffect(() => {
-    const triggers = ScrollTrigger.getAll().filter(
-      (t) => t.vars?.id === "it-hscroll",
-    );
-    triggers.forEach((t) => t.kill());
-
-    const ctx = gsap.context(() => {
-      const getTrackWidth = () =>
-        trackRef.current ? trackRef.current.scrollWidth : 0;
-
-      const getViewportWidth = () => window.innerWidth;
-
-      gsap.to(trackRef.current, {
-        x: () => -(getTrackWidth() - getViewportWidth() + 80),
-        ease: "none",
-        scrollTrigger: {
-          id: "it-hscroll",
-          trigger: sectionRef.current,
-          start: "top top",
-          end: () => `+=${getTrackWidth()}`,
-          scrub: 1,
-          pin: true,
-          anticipatePin: 1,
-          invalidateOnRefresh: true,
-        },
-      });
-    }, sectionRef);
-
-    return () => ctx.revert();
+export default function ITServices({ onContact }) {
+  const [active, setActive] = useState(() =>
+    services.find(({ id }) => window.location.hash === `#${id}`)?.id || services[0].id
+  );
+  useEffect(() => {
+    function openFromLink() {
+      const id = window.location.hash.slice(1);
+      if (services.some((service) => service.id === id)) setActive(id);
+    }
+    window.addEventListener("hashchange", openFromLink);
+    return () => window.removeEventListener("hashchange", openFromLink);
   }, []);
 
-  const scrollToCTA = () => {
-    const el = document.getElementById("it-cta");
-    if (el) el.scrollIntoView({ behavior: "smooth" });
-  };
+  useLayoutEffect(() => {
+    if (!active) return;
+    const panel = document.getElementById(active);
+    // Closing an earlier service can shift this heading behind the fixed header.
+    const covered = panel.getBoundingClientRect().top < parseFloat(getComputedStyle(panel).scrollMarginTop);
+    if (panel.matches(":target") || (covered && panel.matches(":focus-within"))) {
+      panel.scrollIntoView();
+    }
+  }, [active]);
 
   return (
-    <section ref={sectionRef} className="it-hscroll-section" id="it-services">
-      {/* Fixed header while pinned */}
-      <div className="it-hscroll-header">
-        <div className="it-section-tag">// Our Services</div>
-        <h2 className="it-hscroll-title">
-          Everything Your Business <span>Needs.</span>
-        </h2>
-        <p className="it-hscroll-sub">
-          Scroll to explore → a complete technology stack for modern Indian
-          businesses.
-        </p>
-      </div>
-
-      {/* Horizontal sliding track */}
-      <div ref={trackRef} className="it-hscroll-track">
-        {SERVICES.map((svc, i) => (
-          <div
-            key={i}
-            className={`it-hscroll-card ${svc.featured ? "featured" : ""}`}
-          >
-            {/* Hover glow */}
-            <div className="it-hscroll-card-glow" />
-
-            <div className="it-hscroll-card-top">
-              <div className="it-service-icon">{svc.icon}</div>
-              {svc.badge && (
-                <span className="it-service-badge">{svc.badge}</span>
-              )}
-            </div>
-
-            <h3 className="it-service-name">{svc.name}</h3>
-            <p className="it-service-desc">{svc.desc}</p>
-
-            <div className="it-service-tags">
-              {svc.tags.map((tag, j) => (
-                <span key={j} className="it-service-tag">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-
-        {/* End card — CTA */}
-        <div className="it-hscroll-card it-hscroll-cta-card">
-          <p className="it-hscroll-cta-label">Not sure where to start?</p>
-          <h3 className="it-hscroll-cta-title">
-            Let's figure it out together.
-          </h3>
-          <button className="it-btn-primary" onClick={scrollToCTA}>
-            Book Free Consultation →
-          </button>
+    <section className="it-wrap it-section it-services" id="it-services">
+      <div className="it-service-heading">
+        <div className="it-reveal">
+          <Label>IT services</Label>
+          <h2>What we <em>build.</em></h2>
         </div>
+        <img loading="lazy" alt="" src="/it-assets/robot.webp" width="1254" height="1254" />
+      </div>
+      <div className="it-service-list">
+        {services.map(({ id, icon: Icon, title, text }) => (
+          <article key={id} id={id}>
+            <h3>
+              <button aria-expanded={active === id} aria-controls={id + "-details"}
+                onClick={() => setActive(active === id ? null : id)}>
+                <Icon />{title}<LuPlus />
+              </button>
+            </h3>
+            <div id={id + "-details"} className="it-details" hidden={active !== id}>
+              <p>{text}</p>
+              {id === "it-wacrm" && <ITWhatsAppCRM />}
+              <button onClick={() => onContact(`I’m interested in ${title}. Can we discuss my project?`)}>
+                Discuss this service <LuArrowUpRight />
+              </button>
+            </div>
+          </article>
+        ))}
       </div>
     </section>
   );
-};
-
-export default ITServices;
+}

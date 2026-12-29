@@ -11,7 +11,11 @@ const WebsiteRoutes = lazy(() => import("./website/WebsiteRoutes.jsx"));
 const StudioRoutes = lazy(() => import("./studio/StudioRoutes.jsx"));
 const ITRoutes = lazy(() => import("./it/ITRoutes.jsx"));
 
-const PageLoader = () => (
+const PageLoader = () => isITHost ? (
+  <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", background: "#08080c" }}>
+    <img src="/it-assets/mark.webp" width="52" height="52" alt="Loading Minaal IT" />
+  </div>
+) : (
   <div
     style={{
       display: "flex",
