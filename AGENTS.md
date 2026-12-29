@@ -11,9 +11,9 @@ One React app that serves three products:
 | ------------------------------------------------------------------------------------------------------------ | ------------------ | --------------------- | ------------------------------- |
 | **Website** — public marketing site for an outdoor-advertising agency (hoardings, kiosks) in Rajkot, Gujarat | Public, Google     | `minaal.co.in`        | `src/website/WebsiteRoutes.jsx` |
 | **IT mini-site** — separate brand page                                                                       | Public             | `minaal.co.in/it`     | `src/it/ITHome.jsx`             |
-| **Studio** — proposal builder, shared site inventory and GST invoice generator                                | Staff only (login) | `studio.minaal.co.in` | `src/studio/StudioRoutes.jsx`   |
+| **Studio** — internal tools: proposal (PPT) builder, GST invoice generator                                   | Staff only (login) | `studio.minaal.co.in` | `src/studio/StudioRoutes.jsx`   |
 
-Vercel serverless functions in `api/` handle auth, GST lookup and inventory. MongoDB stores the shared inventory.
+Backend: Vercel serverless functions in `api/` (auth, GST lookup). No database.
 
 ## 2. Stack and commands
 
@@ -21,12 +21,12 @@ Vercel serverless functions in `api/` handle auth, GST lookup and inventory. Mon
 - Plain CSS files. No Tailwind, no CSS modules, no styled-components.
 - Hosting: Vercel. `vercel.json` rewrites every non-file, non-`/api` path to `index.html`.
 
-| Task                              | Command         | Notes                                                     |
-| --------------------------------- | --------------- | --------------------------------------------------------- |
-| Install                           | `npm install`   |                                                           |
-| Website dev                       | `npm start`     | `/api/*` does **not** work here                           |
-| Full dev (website + Studio + API) | `npx vercel dev --listen 3000` | Needed for Studio login, inventory and GST lookup |
-| **Verify a change**               | `npm run build` | Must end with "The build folder is ready to be deployed." |
+| Task                              | Command                        | Notes                                                     |
+| --------------------------------- | ------------------------------ | --------------------------------------------------------- |
+| Install                           | `npm install`                  |                                                           |
+| Website dev                       | `npm start`                    | `/api/*` does **not** work here                           |
+| Full dev (website + Studio + API) | `npx vercel dev --listen 3000` | Needed for Studio login, inventory and GST lookup         |
+| **Verify a change**               | `npm run build`                | Must end with "The build folder is ready to be deployed." |
 
 There are no automated tests. `npm run build` is the minimum check after every change.
 Lint warnings are acceptable; errors are not.
@@ -40,22 +40,17 @@ api/                        Vercel serverless functions (Node ESM, *.mjs)
   auth/me.mjs               GET  — returns {email, role, name} or 401
   auth/logout.mjs           POST — clears cookie
   gst/verify.mjs            GET ?gstin= — CEO only, uses RAPIDAPI_KEY
-  inventory/list.mjs        GET shared sites for management and CEO
-  inventory/one.mjs         POST to add, PUT to edit, DELETE to remove a site
-  inventory/upload.mjs      POST to import up to 1,000 sites by address
-server/mongo.mjs            cached MongoDB connection and unique address index
-server/inventory.mjs        site validation and update helpers
 server/gstLookup.mjs        server-only logic shared by api handlers
 public/                     static assets; public/studio/ holds PPT templates + LetterHead.pdf
 src/
-  App.jsx                   chooses StudioRoutes (studio host) or WebsiteRoutes (everything else)
+  App.jsx                   chooses StudioRoutes, ITRoutes or WebsiteRoutes by hostname
   website/
-    WebsiteRoutes.jsx       every public route; /it; /studio/* (dev only — prod redirects to studio host)
+    WebsiteRoutes.jsx       every public route; /it/* and /studio/* redirect to their own hosts in production
     WebsiteLayout.jsx       Navbar, Footer, loading screen, page fade, scroll effects
     components/             Navbar, Footer, SEOHead, ...; ui/ = primitives; sections/ = page blocks; scroll/
     pages/                  Home, About, Services, Portfolio, Clients, Contact, legal; seo/ = SEO landing pages
     data/site.js            ALL website copy and lists (nav links, contact, services, clients, campaigns)
-  it/                       IT mini-site; ITHome.jsx + components/ (own CSS: components/IT.css)
+  it/                       IT mini-site (/it in dev); ITHome.jsx + components/ (own CSS: components/IT.css)
   studio/
     StudioRoutes.jsx        Studio route tree (relative paths)
     StudioLayout.jsx        top nav, avatar menu, nav-action slot
@@ -67,6 +62,7 @@ src/
     features/presentation/PPTGenerator.jsx      proposal builder (pptxgenjs)
     features/invoice/InvoiceGenerator.jsx       invoice form + live PDF preview
     features/invoice/invoicePdf.js              invoice maths + PDF rendering (pdf-lib)
+    features/inventory/InventoryManager.jsx      staff inventory browser and CEO imports
   shared/
     data/siteList.js        original 18 sites, offered for import into an empty inventory
     hooks/useMediaQuery.js  useIsMobile()
@@ -246,14 +242,14 @@ Keep dimensions in feet as strings for hoardings and use `poles` and `displays` 
 
 ## 8. Environment variables (Vercel)
 
-| Name           | Used in                           | Purpose                                                                 |
-| -------------- | --------------------------------- | ----------------------------------------------------------------------- |
-| `ADMIN_USERS`  | `api/auth/login.mjs`              | One-line JSON array: `[{"email","role","name","hash"}]` (bcrypt hashes) |
-| `JWT_SECRET`   | `api/_lib/requireAuth.mjs`, login | 32+ random bytes, e.g. `openssl rand -base64 32`                        |
-| `STUDIO_USE_LIVE_LOGIN` | `api/auth/login.mjs` | Optional local-only setting for account verification with Minaal Studio |
-| `RAPIDAPI_KEY` | `api/gst/verify.mjs`              | GST verification provider key                                           |
-| `MONGODB_URI`  | `server/mongo.mjs`                | Server-only MongoDB connection string                                   |
-| `MONGODB_DB`   | `server/mongo.mjs`                | Database name (defaults to `minaal`), collection `hoardings`             |
+| Name                    | Used in                           | Purpose                                                                 |
+| ----------------------- | --------------------------------- | ----------------------------------------------------------------------- |
+| `ADMIN_USERS`           | `api/auth/login.mjs`              | One-line JSON array: `[{"email","role","name","hash"}]` (bcrypt hashes) |
+| `JWT_SECRET`            | `api/_lib/requireAuth.mjs`, login | 32+ random bytes, e.g. `openssl rand -base64 32`                        |
+| `STUDIO_USE_LIVE_LOGIN` | `api/auth/login.mjs`              | Optional local-only setting for account verification with Minaal Studio |
+| `RAPIDAPI_KEY`          | `api/gst/verify.mjs`              | GST verification provider key                                           |
+| `MONGODB_URI`           | `server/mongo.mjs`                | Server-only MongoDB connection string                                   |
+| `MONGODB_DB`            | `server/mongo.mjs`                | Database name (defaults to `minaal`), collection `hoardings`            |
 
 Use a database user with read/write and index creation permissions on the inventory database.
 Allow connections from the Vercel runtime. Use a separate database for development.

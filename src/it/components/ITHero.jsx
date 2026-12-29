@@ -1,188 +1,133 @@
-import React, { useRef, useLayoutEffect } from "react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
+import React, { useRef, useState } from "react";
+import { LuArrowDown, LuArrowLeft, LuArrowRight, LuArrowUpRight, LuLayers } from "react-icons/lu";
+import { SiMongodb, SiNodedotjs, SiOpenai, SiPython, SiReact, SiVercel } from "react-icons/si";
+import { ConstellationField, Label } from "./ITMotion";
 
-gsap.registerPlugin(ScrollTrigger);
-
-const STATS = [
-  { value: "7+", label: "Businesses Served" },
-  { value: "99.9%", label: "Uptime SLA" },
-  { value: "48hr", label: "Avg Deployment" },
-  { value: "24/7", label: "Support Available" },
+const slides = [
+  {
+    label: "Software & AI studio",
+    title: "Software built",
+    emphasis: "around you.",
+    body: "We build custom software, AI workflows, and a complete toolkit for out-of-home advertising teams.",
+    art: "ribbon",
+    primary: ["Explore services", "it-services"],
+    secondary: ["OOH Suite", "it-ooh"],
+  },
+  {
+    label: "Minaal OOH Suite",
+    title: "Outdoor ads,",
+    emphasis: "under control.",
+    body: "Plan your sites, pitch a campaign, send a GST invoice, and see what’s booked across your network.",
+    art: "billboard",
+    primary: ["Explore suite", "it-ooh"],
+    secondary: ["View pricing", "it-pricing"],
+  },
+  {
+    label: "AI workflows",
+    title: "Less admin.",
+    emphasis: "More time.",
+    body: "Turn incoming enquiries into assigned leads, draft replies, and flag the decisions that need a human.",
+    art: "robot",
+    primary: ["AI workflows", "it-ai"],
+    secondary: ["Get in touch", "it-cta"],
+  },
 ];
 
-const STORY_STEPS = [
-  {
-    tag: "01 // Vision",
-    title: "Built for India,\nReady for the World.",
-    desc: "Technology infrastructure that understands local nuances — from GST-compliant ERP to WhatsApp-first CRM. Made for Indian businesses from day one.",
-  },
-  {
-    tag: "02 // Intelligence",
-    title: "AI That Actually\nWorks for You.",
-    desc: "Integrate AI chatbots, lead scoring, and automated follow-ups directly into your WhatsApp and CRM. No coding. No black boxes. Just results.",
-  },
-  {
-    tag: "03 // Reliability",
-    title: "Enterprise Grade.\nStartup Speed.",
-    desc: "24/7 support — speedy deployments in 48 hours, not 6 months.",
-  },
+const stack = [
+  [SiReact, "React"], [SiOpenai, "OpenAI"], [SiNodedotjs, "Node.js"],
+  [SiPython, "Python"], [SiMongodb, "MongoDB"], [SiVercel, "Vercel"],
 ];
 
-const ITHero = () => {
-  const storyContainerRef = useRef(null);
-  const stepsRef = useRef([]);
+export default function ITHero() {
+  const [index, setIndex] = useState(0);
+  const swipe = useRef(null);
+  const slide = slides[index];
 
-  const scrollTo = (id) => {
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: "smooth" });
-  };
-
-  useLayoutEffect(() => {
-    // Kill any previous ScrollTriggers for this section
-    const triggers = ScrollTrigger.getAll().filter(
-      (t) => t.vars?.id === "it-story",
-    );
-    triggers.forEach((t) => t.kill());
-
-    const ctx = gsap.context(() => {
-      const tl = gsap.timeline({
-        scrollTrigger: {
-          id: "it-story",
-          trigger: storyContainerRef.current,
-          start: "top top",
-          end: "+=2800",
-          scrub: 1.2,
-          pin: true,
-          anticipatePin: 1,
-        },
-      });
-
-      stepsRef.current.forEach((step, i) => {
-        if (!step) return;
-        if (i > 0) {
-          tl.fromTo(
-            step,
-            { opacity: 0, y: 70, filter: "blur(12px)" },
-            {
-              opacity: 1,
-              y: 0,
-              filter: "blur(0px)",
-              duration: 1,
-              ease: "power2.out",
-            },
-          );
-        }
-        if (i < stepsRef.current.length - 1) {
-          tl.to(
-            step,
-            {
-              opacity: 0,
-              y: -70,
-              filter: "blur(12px)",
-              duration: 1,
-              ease: "power2.in",
-            },
-            "+=0.6",
-          );
-        }
-      });
-    }, storyContainerRef);
-
-    return () => ctx.revert();
-  }, []);
+  function change(step) {
+    setIndex((current) => (current + step + slides.length) % slides.length);
+  }
 
   return (
     <>
-      {/* ── Landing hero (above the fold) ── */}
-      <section className="it-section-hero" id="it-hero">
-        <div className="it-hero-text-wrap">
-          <div className="it-hero-badge">
-            <span className="it-hero-badge-dot" />
-            Minaal IT — Premium Technology
-          </div>
-
-          <h1 className="it-hero-title">
-            Power Your Business
-            <br />
-            With <span className="it-hero-title-accent">Next‑Gen</span>
-            <br />
-            Technology
-          </h1>
-
-          <p className="it-hero-subtitle">
-            From AI‑powered WhatsApp CRM to enterprise ERP — we build the
-            digital infrastructure that scales with your ambition. Proudly made
-            for Indian businesses.
-          </p>
-
-          <div className="it-hero-actions">
-            <button
-              className="it-btn-primary"
-              onClick={() => scrollTo("it-cta")}
-            >
-              <svg
-                width="15"
-                height="15"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                viewBox="0 0 24 24"
-              >
-                <path d="M13 10V3L4 14h7v7l9-11h-7z" />
-              </svg>
-              Start Your Project
-            </button>
-            <button
-              className="it-btn-secondary"
-              onClick={() => scrollTo("it-services")}
-            >
-              Explore Services →
-            </button>
-          </div>
-        </div>
-
-        {/* Stats row at bottom of landing section */}
-        <div className="it-hero-stats">
-          {STATS.map((stat, i) => (
-            <div
-              className="it-stat-card"
-              key={i}
-              style={{ animationDelay: `${i * 0.12}s` }}
-            >
-              <div className="it-stat-value">{stat.value}</div>
-              <div className="it-stat-label">{stat.label}</div>
+      <section
+        className="it-hero"
+        id="it-hero"
+        aria-label="Minaal IT highlights"
+        aria-roledescription="carousel"
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight") change(1);
+          if (event.key === "ArrowLeft") change(-1);
+        }}
+      >
+        <ConstellationField />
+        <div className="it-wrap it-hero-inner">
+          <div className="it-stage">
+            <div className="it-intro" aria-live="polite" aria-atomic="true">
+              <div key={slide.art}>
+                <Label>{slide.label}</Label>
+                <h1>
+                  <span>{slide.title}</span>{" "}
+                  <em>{slide.emphasis}</em>
+                </h1>
+                <p>{slide.body}</p>
+              </div>
+              <div className="it-buttons">
+                <a className="it-btn it-primary" href={`#${slide.primary[1]}`}>
+                  {slide.primary[0]} <LuArrowUpRight />
+                </a>
+                <a className="it-btn it-outline" href={`#${slide.secondary[1]}`}>
+                  {index === 0 && <LuLayers />} {slide.secondary[0]}
+                </a>
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ── Pinned scroll story ── */}
-      <section ref={storyContainerRef} className="it-story-section">
-        <div className="it-story-inner">
-          {STORY_STEPS.map((step, i) => (
-            <div
-              key={i}
-              ref={(el) => (stepsRef.current[i] = el)}
-              className="it-story-step"
-              style={{ opacity: i === 0 ? 1 : 0 }}
+            <div className="it-art"
+              aria-hidden="true"
+              onTouchStart={(event) => { swipe.current = event.touches[0]; }}
+              onTouchEnd={(event) => {
+                if (!swipe.current) return;
+                const dx = event.changedTouches[0].clientX - swipe.current.clientX;
+                const dy = event.changedTouches[0].clientY - swipe.current.clientY;
+                if (Math.abs(dx) > Math.max(55, Math.abs(dy))) change(dx > 0 ? -1 : 1);
+                swipe.current = null;
+              }}
             >
-              <span className="it-story-tag">{step.tag}</span>
-              <h2 className="it-story-title">
-                {step.title.split("\n").map((line, li) => (
-                  <span key={li}>
-                    {line}
-                    <br />
-                  </span>
+              <div className="it-orbit"><i /></div>
+              <div className="it-orbit it-orbit-back"><i /></div>
+              <div className="it-sculpture">
+                {slides.map(({ art }, i) => (
+                  <img
+                    className={`it-${art}${index === i ? " it-current" : ""}`}
+                    key={art} src={`/it-assets/${art}.webp`} alt=""
+                    fetchpriority={i === 0 ? "high" : "low"}
+                    width="1254" height="1254"
+                  />
                 ))}
-              </h2>
-              <p className="it-story-desc">{step.desc}</p>
+              </div>
+              <i className="it-glint" /><i className="it-glint" />
             </div>
-          ))}
+          </div>
+          <div className="it-hero-foot">
+            <a href="#it-ooh" className="it-scroll"><LuArrowDown /> Scroll to explore</a>
+            <div className="it-controls">
+              <span className="it-count" aria-hidden="true">
+                0{index + 1}
+                <span><i style={{ transform: `translateX(${index * 100}%)` }} /></span>
+                <b>0{slides.length}</b>
+              </span>
+              <button aria-label="Previous highlight" onClick={() => change(-1)}><LuArrowLeft /></button>
+              <button aria-label="Next highlight" onClick={() => change(1)}><LuArrowRight /></button>
+            </div>
+          </div>
         </div>
       </section>
+      <div className="it-stack">
+        <div className="it-wrap">
+          <span>Our tech stack</span>
+          <ul>{stack.map(([Icon, label]) => (
+            <li key={label}><Icon aria-hidden="true" />{label}</li>
+          ))}</ul>
+        </div>
+      </div>
     </>
   );
-};
-
-export default ITHero;
+}

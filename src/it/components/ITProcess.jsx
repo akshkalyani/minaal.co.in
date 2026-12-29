@@ -1,81 +1,43 @@
-import React, { useLayoutEffect, useRef } from "react";
-import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
+import React from "react";
+import { Label } from "./ITMotion";
 
-gsap.registerPlugin(ScrollTrigger);
-
-const STEPS = [
-  {
-    num: "01",
-    title: "Discovery Call",
-    desc: "We understand your business needs, existing tools, and growth goals in a 30-minute session.",
-  },
-  {
-    num: "02",
-    title: "Custom Proposal",
-    desc: "Receive a tailored solution plan with transparent pricing — no hidden costs.",
-  },
-  {
-    num: "03",
-    title: "Rapid Build",
-    desc: "Our team deploys your solution in days, not months. Agile delivery with weekly check-ins.",
-  },
-  {
-    num: "04",
-    title: "Ongoing Support",
-    desc: "24/7 technical support, regular updates, and a dedicated account manager for your business.",
-  },
+const steps = [
+  ["Discovery", "Walk us through a day at work. We’ll identify the task that takes the most time and agree on what to improve."],
+  ["Prototype", "Try a working example with your team. We’ll settle the scope, timeline, and price before development."],
+  ["Development", "Review the build in stages. We connect your existing tools and test the workflows with you."],
+  ["Launch & support", "We help move your data, train your team, and stay available for fixes and improvements."],
 ];
 
-const ITProcess = () => {
-  const leftRef = useRef(null);
-  const rightRef = useRef(null);
-  const sectionRef = useRef(null);
-
-  useLayoutEffect(() => {
-    let ctx = gsap.context(() => {
-      // Pin the left header while the right side scrolls
-      ScrollTrigger.create({
-        trigger: sectionRef.current,
-        start: "top 120px", // Pin when section reaches 120px from top
-        end: () =>
-          `+=${rightRef.current.offsetHeight - leftRef.current.offsetHeight}`,
-        pin: leftRef.current,
-        pinSpacing: false,
-        scrub: true,
-      });
-    }, sectionRef);
-
-    return () => ctx.revert();
-  }, []);
-
+function Diagram({ step }) {
   return (
-    <section className="it-process-section" id="it-process" ref={sectionRef}>
-      <div className="it-process-layout">
-        <div className="it-process-sticky-left" ref={leftRef}>
-          <div className="it-section-tag">// How It Works</div>
-          <h2 className="it-section-title">
-            From Idea to <span>Live System</span>
-          </h2>
-          <p className="it-section-desc">
-            A proven 4-step process to get your business technology deployed and
-            running fast.
-          </p>
-        </div>
-        <div className="it-process-scroll-right" ref={rightRef}>
-          {STEPS.map((step, i) => (
-            <div className="it-process-step-card" key={i}>
-              <div className="it-process-step-number">{step.num}</div>
-              <div className="it-process-step-content">
-                <h4 className="it-process-step-title">{step.title}</h4>
-                <p className="it-process-step-desc">{step.desc}</p>
-              </div>
-            </div>
-          ))}
-        </div>
+    <svg className="it-diagram" viewBox="0 0 140 104" fill="none" stroke="currentColor" aria-hidden="true">
+      {Array.from({ length: 14 }, (_, i) => {
+        const angle = i * 180 / 14;
+        if (step === 0) return <circle key={i} cx={44 + i * 4} cy="52" r="30" />;
+        if (step === 1) return <rect key={i} x="40" y="21" width="60" height="62" rx="7" transform={`rotate(${angle / 2})`} />;
+        if (step === 2) return <path key={i} d="M70 11 119 36 70 61 21 36Z" transform={`translate(0 ${i * 2.5})`} />;
+        return <ellipse key={i} cx="70" cy="52" rx="19" ry="43" transform={`rotate(${angle})`} />;
+      })}
+    </svg>
+  );
+}
+
+export default function ITProcess() {
+  return (
+    <section id="it-process" className="it-wrap it-section it-process">
+      <div className="it-reveal">
+        <Label>Our process</Label>
+        <h2>From idea to <em>launch.</em></h2>
       </div>
+      <ol>
+        {steps.map(([title, text], index) => (
+          <li className="it-reveal" key={title}>
+            <Diagram step={index} />
+            <h3><span>0{index + 1}</span> {title}</h3>
+            <p>{text}</p>
+          </li>
+        ))}
+      </ol>
     </section>
   );
-};
-
-export default ITProcess;
+}
