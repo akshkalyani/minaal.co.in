@@ -1,6 +1,6 @@
 import { jwtVerify } from "jose";
 
-const secret = new TextEncoder().encode(process.env.JWT_SECRET);
+const secret = process.env.JWT_SECRET?.trim() && new TextEncoder().encode(process.env.JWT_SECRET);
 
 export function readSession(req) {
   return /(?:^|;\s*)session=([^;]+)/.exec(req.headers.cookie ?? "")?.[1];
@@ -8,7 +8,8 @@ export function readSession(req) {
 
 export async function requireAuth(req, res, roles = []) {
   try {
-    const { payload } = await jwtVerify(readSession(req), secret);
+    if (!secret) throw new Error("Session signing is not configured.");
+    const { payload } = await jwtVerify(readSession(req), secret, { algorithms: ["HS256"] });
     if (roles.length && !roles.includes(payload.role)) throw new Error("forbidden");
     return payload;
   } catch {

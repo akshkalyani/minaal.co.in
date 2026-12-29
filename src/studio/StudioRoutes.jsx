@@ -11,6 +11,9 @@ const PPTGenerator = lazy(
 const InvoiceGenerator = lazy(
   () => import("./features/invoice/InvoiceGenerator.jsx"),
 );
+const InventoryManager = lazy(
+  () => import("./features/inventory/InventoryManager.jsx"),
+);
 
 document
   .querySelector('meta[name="robots"]')
@@ -26,6 +29,7 @@ const StudioRoutes = () => (
     <Route element={<StudioGuard />}>
       <Route element={<StudioLayout />}>
         <Route path="ppt" element={<PPTGenerator />} />
+        <Route path="inventory" element={<InventoryManager />} />
         <Route path="invoice" element={<InvoiceGenerator />} />
       </Route>
     </Route>

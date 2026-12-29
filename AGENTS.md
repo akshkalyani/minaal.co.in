@@ -11,9 +11,9 @@ One React app that serves three products:
 | ------------------------------------------------------------------------------------------------------------ | ------------------ | --------------------- | ------------------------------- |
 | **Website** — public marketing site for an outdoor-advertising agency (hoardings, kiosks) in Rajkot, Gujarat | Public, Google     | `minaal.co.in`        | `src/website/WebsiteRoutes.jsx` |
 | **IT mini-site** — separate brand page                                                                       | Public             | `minaal.co.in/it`     | `src/it/ITHome.jsx`             |
-| **Studio** — internal tools: proposal (PPT) builder, GST invoice generator                                   | Staff only (login) | `studio.minaal.co.in` | `src/studio/StudioRoutes.jsx`   |
+| **Studio** — proposal builder, shared site inventory and GST invoice generator                                | Staff only (login) | `studio.minaal.co.in` | `src/studio/StudioRoutes.jsx`   |
 
-Backend: Vercel serverless functions in `api/` (auth, GST lookup). No database.
+Vercel serverless functions in `api/` handle auth, GST lookup and inventory. MongoDB stores the shared inventory.
 
 ## 2. Stack and commands
 
@@ -25,7 +25,7 @@ Backend: Vercel serverless functions in `api/` (auth, GST lookup). No database.
 | --------------------------------- | --------------- | --------------------------------------------------------- |
 | Install                           | `npm install`   |                                                           |
 | Website dev                       | `npm start`     | `/api/*` does **not** work here                           |
-| Full dev (website + Studio + API) | `vercel dev`    | Needed for Studio login and GST lookup                    |
+| Full dev (website + Studio + API) | `npx vercel dev --listen 3000` | Needed for Studio login, inventory and GST lookup |
 | **Verify a change**               | `npm run build` | Must end with "The build folder is ready to be deployed." |
 
 There are no automated tests. `npm run build` is the minimum check after every change.
@@ -40,6 +40,11 @@ api/                        Vercel serverless functions (Node ESM, *.mjs)
   auth/me.mjs               GET  — returns {email, role, name} or 401
   auth/logout.mjs           POST — clears cookie
   gst/verify.mjs            GET ?gstin= — CEO only, uses RAPIDAPI_KEY
+  inventory/list.mjs        GET shared sites for management and CEO
+  inventory/one.mjs         POST to add, PUT to edit, DELETE to remove a site
+  inventory/upload.mjs      POST to import up to 1,000 sites by address
+server/mongo.mjs            cached MongoDB connection and unique address index
+server/inventory.mjs        site validation and update helpers
 server/gstLookup.mjs        server-only logic shared by api handlers
 public/                     static assets; public/studio/ holds PPT templates + LetterHead.pdf
 src/
@@ -57,16 +62,18 @@ src/
     studioPaths.js          isStudioHost, studioPath() — use for EVERY Studio link/redirect
     auth/                   auth.js (client), StudioGuard.jsx, StudioLogin.jsx
     context/NavActionsContext.js
+    context/InventoryContext.jsx                shared inventory loaded after authentication
+    features/inventory/InventoryManager.jsx     site management and Excel import/export
     features/presentation/PPTGenerator.jsx      proposal builder (pptxgenjs)
     features/invoice/InvoiceGenerator.jsx       invoice form + live PDF preview
     features/invoice/invoicePdf.js              invoice maths + PDF rendering (pdf-lib)
   shared/
-    data/siteList.js        Minaal's own hoarding/kiosk inventory (used by both Studio features)
+    data/siteList.js        original 18 sites, offered for import into an empty inventory
     hooks/useMediaQuery.js  useIsMobile()
   styles/
     minaal.css              website design system (mn- prefix)
     scroll.css              scroll effects
-    studio.css              Studio styles (st-, ppt-, inv- prefixes)
+    studio.css              Studio styles (st-, ppt-, inv-, iv- prefixes)
   App.css                   legacy styles still used by SEO, legal and IT pages
 ```
 
@@ -117,6 +124,7 @@ Do not edit `build/`, `node_modules/`, `.vercel/`, or `package-lock.json` by han
 | Studio shell / forms | `src/styles/studio.css`    | `st-`        |
 | Proposal builder     | `src/styles/studio.css`    | `ppt-`       |
 | Invoice generator    | `src/styles/studio.css`    | `inv-`       |
+| Inventory            | `src/styles/studio.css`    | `iv-`        |
 | IT site              | `src/it/components/IT.css` | `it-`        |
 
 Add new rules to the file for that area, using its prefix. Reuse existing CSS variables
@@ -189,19 +197,28 @@ Same steps as a public page, with the file in `src/website/pages/seo/`. City pag
 
 ### Add or change a hoarding/kiosk in the inventory
 
-Edit `src/shared/data/siteList.js` only. Both the proposal builder (address autocomplete) and the
-invoice generator read it. Keep the object shape:
-`{ label, address, widthFt, heightFt, backlit, isKiosk }` or `{ ..., isKiosk: true, poles, displays }`.
+Use **Studio → Inventory**. For an empty database, **Use 18 existing sites** offers an optional
+import from `src/shared/data/siteList.js`. A login never inserts or restores sites.
+The proposal builder and invoice generator use `useInventory()` for suggestions.
+Edits and removals use `_id` and `updatedAt` to detect stale records. Excel import matches
+addresses ignoring case and repeated spaces. Use Edit to rename an address.
+Keep dimensions in feet as strings for hoardings and use `poles` and `displays` for kiosks.
 
 ## 7. Feature notes
 
 ### Auth (Studio)
 
+- For local sign-in with existing accounts, add `STUDIO_USE_LIVE_LOGIN=true` and a unique local
+  `JWT_SECRET` to the ignored `.env`. Run `npx vercel dev --listen 3000` and open
+  `http://localhost:3000/studio`. This development-only option verifies the submitted sign-in
+  with `https://studio.minaal.co.in/api/auth/login` and signs a separate local session.
+  Inventory and GST requests still use local configuration. Keep production secrets on Vercel.
+- For offline development leave that flag unset and configure local `ADMIN_USERS` and `JWT_SECRET`.
 - The server is the authority. `api/auth/login.mjs` compares bcrypt hashes from `ADMIN_USERS` and
   sets an `HttpOnly; Secure; SameSite=Strict` cookie (8h JWT signed with `JWT_SECRET`).
 - `src/studio/auth/auth.js` keeps only a cached `{email, role, name}` in `sessionStorage` for display.
   `StudioGuard` calls `/api/auth/me` on load. Never trust the cached copy for access control.
-- Roles: `ceo` (everything), `management` (proposal builder only).
+- Roles: `ceo` (everything), `management` (proposal builder and full inventory access).
 
 ### Invoice generator
 
@@ -233,7 +250,13 @@ invoice generator read it. Keep the object shape:
 | -------------- | --------------------------------- | ----------------------------------------------------------------------- |
 | `ADMIN_USERS`  | `api/auth/login.mjs`              | One-line JSON array: `[{"email","role","name","hash"}]` (bcrypt hashes) |
 | `JWT_SECRET`   | `api/_lib/requireAuth.mjs`, login | 32+ random bytes, e.g. `openssl rand -base64 32`                        |
+| `STUDIO_USE_LIVE_LOGIN` | `api/auth/login.mjs` | Optional local-only setting for account verification with Minaal Studio |
 | `RAPIDAPI_KEY` | `api/gst/verify.mjs`              | GST verification provider key                                           |
+| `MONGODB_URI`  | `server/mongo.mjs`                | Server-only MongoDB connection string                                   |
+| `MONGODB_DB`   | `server/mongo.mjs`                | Database name (defaults to `minaal`), collection `hoardings`             |
+
+Use a database user with read/write and index creation permissions on the inventory database.
+Allow connections from the Vercel runtime. Use a separate database for development.
 
 To make a bcrypt hash: `node -e "console.log(require('bcryptjs').hashSync('PASSWORD', 12))"`.
 Env changes take effect only after a redeploy.

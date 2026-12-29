@@ -4,6 +4,13 @@ import { login, getSession } from "./auth";
 import "../../styles/studio.css";
 import { studioPath } from "../studioPaths";
 
+const localLoginErrors = {
+  403: "Open Studio on localhost to sign in.",
+  404: "Start Studio with npx vercel dev --listen 3000 to enable sign-in.",
+  502: "Couldn’t reach Minaal Studio to verify your account. Check your connection and try again.",
+  503: "Local sign-in isn’t configured. Check the Studio login settings in .env and restart Vercel.",
+};
+
 const StudioLogin = () => {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -26,8 +33,9 @@ const StudioLogin = () => {
       } else {
         setError("Invalid credentials. Please check and try again.");
       }
-    } catch {
-      setError("Something went wrong. Please try again.");
+    } catch (err) {
+      const help = process.env.NODE_ENV === "development" && localLoginErrors[err.status];
+      setError(help || "Sign-in is unavailable. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -41,7 +49,9 @@ const StudioLogin = () => {
           <span className="st-login__badge">STUDIO</span>
         </div>
         <p className="st-login__tagline">
-          Internal workspace · Authorised access only
+          {process.env.NODE_ENV === "development"
+            ? "Local Studio · Sign in with your Minaal account"
+            : "Internal workspace · Authorised access only"}
         </p>
 
         <form onSubmit={handleSubmit} className="st-login__form">

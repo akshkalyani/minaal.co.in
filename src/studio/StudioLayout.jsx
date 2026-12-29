@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { MdLogout, MdSlideshow, MdReceiptLong } from "react-icons/md";
+import { MdLogout, MdSlideshow, MdReceiptLong, MdOutlineInventory2 } from "react-icons/md";
 import { getSession, logout } from "./auth/auth";
 import { NavActionsContext } from "./context/NavActionsContext";
+import { InventoryProvider } from "./context/InventoryContext";
 import "../styles/studio.css";
 import { studioPath } from "./studioPaths";
 
@@ -60,6 +61,15 @@ const StudioLayout = () => {
                 <MdSlideshow size={15} />
                 Proposal Builder
               </NavLink>
+              <NavLink
+                to={studioPath("/inventory")}
+                className={({ isActive }) =>
+                  `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
+                }
+              >
+                <MdOutlineInventory2 size={15} />
+                Inventory
+              </NavLink>
               {session?.role === "ceo" && (
                 <NavLink
                   to={studioPath("/invoice")}
@@ -110,7 +120,9 @@ const StudioLayout = () => {
           </header>
 
           <main className="st-main">
-            <Outlet />
+            <InventoryProvider>
+              <Outlet />
+            </InventoryProvider>
           </main>
         </div>
       </NavActionsContext.Provider>
