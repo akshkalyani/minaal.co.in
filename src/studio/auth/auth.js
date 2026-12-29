@@ -15,7 +15,11 @@ export async function login(email, password) {
     body: JSON.stringify({ email, password }),
   });
   if (res.status === 401) return null;
-  if (!res.ok) throw new Error("Login failed");
+  if (!res.ok) {
+    const error = new Error("Login failed");
+    error.status = res.status;
+    throw error;
+  }
   return cache(await res.json());
 }
 

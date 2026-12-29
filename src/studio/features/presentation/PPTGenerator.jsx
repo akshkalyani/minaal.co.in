@@ -7,7 +7,7 @@ import React, {
 } from "react";
 import { MdPhone, MdEmail, MdLanguage } from "react-icons/md";
 import { useNavActions } from "../../context/NavActionsContext";
-import { SITE_LIST } from "../../../shared/data/siteList";
+import { useInventory } from "../../context/InventoryContext";
 
 // ── PPTX constants (LAYOUT_WIDE 13.33" × 7.5") ─────────────────
 const W = 13.333333,
@@ -786,27 +786,21 @@ const ContentTab = ({
   applyPhoto,
 }) => {
   const upd = (patch) => updateSlide(slideIdx, patch);
-  const [addrSuggestions, setAddrSuggestions] = useState([]);
-
-  const filterAddr = (val) => {
-    if (!val || !val.trim()) {
-      setAddrSuggestions([]);
-      return;
-    }
-    const words = val
+  const { sites, error } = useInventory();
+  const [searching, setSearching] = useState(false);
+  const addrSuggestions = useMemo(() => {
+    if (!searching) return [];
+    const words = (slide.address || "")
       .trim()
       .toLowerCase()
       .split(/\s+/)
-      .filter((w) => w.length >= 2);
-    if (!words.length) {
-      setAddrSuggestions([]);
-      return;
-    }
-    const matches = SITE_LIST.filter((site) =>
-      words.some((w) => site.label.toLowerCase().includes(w)),
-    );
-    setAddrSuggestions(matches.slice(0, 6));
-  };
+      .filter(Boolean);
+    if (!words.length) return [];
+    return sites.filter((site) => {
+      const text = `${site.address} ${site.label}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    }).slice(0, 6);
+  }, [sites, searching, slide.address]);
 
   const selectSite = (site) => {
     const patch = { address: site.address, backlit: site.backlit };
@@ -824,7 +818,7 @@ const ContentTab = ({
       patch.displays = "";
     }
     upd(patch);
-    setAddrSuggestions([]);
+    setSearching(false);
   };
 
   if (slide.type === "thankyou")
@@ -897,12 +891,13 @@ const ContentTab = ({
           value={slide.address || ""}
           onChange={(e) => {
             upd({ address: e.target.value });
-            filterAddr(e.target.value);
+            setSearching(true);
           }}
-          onFocus={() => filterAddr(slide.address || "")}
-          onBlur={() => setTimeout(() => setAddrSuggestions([]), 150)}
+          onFocus={() => setSearching(true)}
+          onBlur={() => setSearching(false)}
           style={{ minHeight: 70 }}
         />
+        {error && <small>Site suggestions are unavailable. You can still enter an address.</small>}
         {addrSuggestions.length > 0 && (
           <div className="ppt-addr-suggestions">
             {addrSuggestions.map((site, i) => (
@@ -914,7 +909,7 @@ const ContentTab = ({
                   selectSite(site);
                 }}
               >
-                <span>{site.label}</span>
+                <span>{site.label && site.label !== site.address ? `${site.label} · ${site.address}` : site.address}</span>
                 {site.isKiosk && (
                   <span className="ppt-addr-suggestion__tag">Kiosk</span>
                 )}
@@ -1295,6 +1290,7 @@ async function parsePPTXFile(file) {
 
 const PPTGenerator = () => {
   const setNavSlot = useNavActions();
+  const { sites, loading, error } = useInventory();
 
   const [slides, setSlides] = useState(() => [
     newCoverSlide(),
@@ -1592,7 +1588,7 @@ const PPTGenerator = () => {
 
       // Parse "20x10" → widthFt/heightFt; "25 Poles / 50 Displays" → kiosk fields
       const parseSize = (raw) => {
-        const dim = raw.match(/(\d+)\s*[xX×]\s*(\d+)/);
+        const dim = raw.match(/(\d+(?:\.\d+)?)\s*[xX×]\s*(\d+(?:\.\d+)?)/);
         if (dim) return { widthFt: dim[1], heightFt: dim[2], isKiosk: false };
         const poles = (raw.match(/(\d+)\s*poles?/i) || [])[1] || "";
         const displays = (raw.match(/(\d+)\s*displays?/i) || [])[1] || "";
@@ -1641,7 +1637,7 @@ const PPTGenerator = () => {
       const { utils, writeFile } = await import("xlsx");
       const rows = [
         ["Address / Location", "Size (W×H ft)", "Rate", "Special Rate"],
-        ...SITE_LIST.map((site) => [
+        ...sites.map((site) => [
           site.address,
           site.isKiosk
             ? `${site.poles} Poles / ${site.displays} Displays`
@@ -2543,6 +2539,7 @@ const PPTGenerator = () => {
             <button
               className="ppt-panel-btn ppt-panel-btn--outline ppt-panel-btn--sample"
               onClick={downloadSampleExcel}
+              disabled={loading || !!error}
               title="Download a sample Excel file"
             >
               Template

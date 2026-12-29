@@ -13,7 +13,7 @@ import {
   downloadInvoicePdf,
   calculateInvoice,
 } from "./invoicePdf";
-import { SITE_LIST } from "../../../shared/data/siteList";
+import { useInventory } from "../../context/InventoryContext";
 import { studioPath } from "../../studioPaths";
 
 // ── GST state-code map ───────────────────────────────────────────
@@ -472,8 +472,7 @@ const INVOICE_LAYOUT_CSS = `
 }
 `;
 
-// ── Local site directory autocomplete ─────────────────────────────
-// Same inventory the proposal builder uses (shared/data/siteList).
+// ── Site directory autocomplete ──────────────────────────────────
 const normalizeSiteText = (value) =>
   String(value ?? "")
     .toLowerCase()
@@ -487,7 +486,9 @@ const siteDetail = (site) => {
   const city = String(site?.city || "Rajkot").trim() || "Rajkot";
   const width = String(site?.widthFt ?? "").trim();
   const height = String(site?.heightFt ?? "").trim();
-  const size = width && height ? `${width} x ${height}ft` : "";
+  const size = site?.isKiosk
+    ? `${site.poles} poles / ${site.displays} displays`
+    : width && height ? `${width} x ${height}ft` : "";
   return [city, size, site?.backlit === true ? "Backlit" : ""]
     .filter(Boolean)
     .join(" | ");
@@ -544,13 +545,11 @@ const uniqueExactSite = (index, query) => {
   return matches.length === 1 ? matches[0].site : null;
 };
 
-const SITE_INDEX = buildSiteIndex(SITE_LIST);
-
-const SiteAutocomplete = React.memo(({ id, value, onChange, onSelect }) => {
+const SiteAutocomplete = React.memo(({ id, value, onChange, onSelect, siteIndex }) => {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const listId = "inv-site-suggestions-" + id;
-  const matches = useMemo(() => searchSiteIndex(SITE_INDEX, value), [value]);
+  const matches = useMemo(() => searchSiteIndex(siteIndex, value), [siteIndex, value]);
   const show = open && matches.length > 0;
   const choose = (site) => {
     onSelect(site);
@@ -559,7 +558,7 @@ const SiteAutocomplete = React.memo(({ id, value, onChange, onSelect }) => {
   };
   const handleChange = (event) => {
     const next = event.target.value;
-    const exact = uniqueExactSite(SITE_INDEX, next);
+    const exact = uniqueExactSite(siteIndex, next);
     if (exact) {
       choose(exact);
       return;
@@ -667,7 +666,7 @@ const SiteAutocomplete = React.memo(({ id, value, onChange, onSelect }) => {
 
 // ── Line item rows (module-level = stable component identity = no focus loss) ──
 
-const MediaLine = React.memo(({ r, idx, onUpdate, onRemove, sharedSac }) => {
+const MediaLine = React.memo(({ r, idx, onUpdate, onRemove, sharedSac, siteIndex }) => {
   const sub =
     parseAmt(r.rate) *
     parseAmt(r.qty) *
@@ -681,6 +680,7 @@ const MediaLine = React.memo(({ r, idx, onUpdate, onRemove, sharedSac }) => {
           </span>
           <SiteAutocomplete
             id={r.id}
+            siteIndex={siteIndex}
             value={r.name}
             onChange={(value) => onUpdate(r.id, { name: value })}
             onSelect={(site) =>
@@ -903,6 +903,8 @@ const InvoiceGenerator = () => {
   const navigate = useNavigate();
   const session = getSession();
   const setNavSlot = useNavActions();
+  const { sites, error: inventoryError } = useInventory();
+  const siteIndex = useMemo(() => buildSiteIndex(sites), [sites]);
 
   // CEO guard
   useEffect(() => {
@@ -1877,9 +1879,11 @@ const InvoiceGenerator = () => {
             }}
           >
             <div className="inv-line-list">
+              {inventoryError && <small>Site suggestions are unavailable. You can still enter an address.</small>}
               {mediaItems.map((r, i) => (
                 <MediaLine
                   key={r.id}
+                  siteIndex={siteIndex}
                   r={r}
                   idx={i}
                   onUpdate={updMedia}
