@@ -10,10 +10,10 @@ One React app that serves three products:
 | Product                                                                                                      | Who uses it        | Where it runs         | Entry                           |
 | ------------------------------------------------------------------------------------------------------------ | ------------------ | --------------------- | ------------------------------- |
 | **Website** — public marketing site for an outdoor-advertising agency (hoardings, kiosks) in Rajkot, Gujarat | Public, Google     | `minaal.co.in`        | `src/website/WebsiteRoutes.jsx` |
-| **IT mini-site** — separate brand page                                                                       | Public             | `minaal.co.in/it`     | `src/it/ITHome.jsx`             |
-| **Studio** — internal tools: proposal (PPT) builder, GST invoice generator                                   | Staff only (login) | `studio.minaal.co.in` | `src/studio/StudioRoutes.jsx`   |
+| **IT mini-site** — separate brand page                                                                       | Public             | `it.minaal.co.in`     | `src/it/ITHome.jsx`             |
+| **Studio** — dashboard, proposal builder, shared inventory and GST invoice generator                         | Staff only (login) | `studio.minaal.co.in` | `src/studio/StudioRoutes.jsx`   |
 
-Backend: Vercel serverless functions in `api/` (auth, GST lookup). No database.
+Vercel functions in `api/` handle authentication, GST lookup and Studio inventory. MongoDB Atlas stores the inventory.
 
 ## 2. Stack and commands
 
@@ -28,7 +28,9 @@ Backend: Vercel serverless functions in `api/` (auth, GST lookup). No database.
 | Full dev (website + Studio + API) | `npx vercel dev --listen 3000` | Needed for Studio login, inventory and GST lookup         |
 | **Verify a change**               | `npm run build`                | Must end with "The build folder is ready to be deployed." |
 
-There are no automated tests. `npm run build` is the minimum check after every change.
+For inventory changes run `npm test -- --watch=false --runInBand` for the UI helpers
+and `node --test server/inventory.test.js` for the API data rules.
+`npm run build` is the minimum check after every change.
 Lint warnings are acceptable; errors are not.
 
 ## 3. Directory map
@@ -40,6 +42,9 @@ api/                        Vercel serverless functions (Node ESM, *.mjs)
   auth/me.mjs               GET  — returns {email, role, name} or 401
   auth/logout.mjs           POST — clears cookie
   gst/verify.mjs            GET ?gstin= — CEO only, uses RAPIDAPI_KEY
+  inventory/                list.mjs, one.mjs and upload.mjs for CEO and management
+server/mongo.mjs            shared MongoDB connection and address index
+server/inventory.mjs        inventory validation and API errors
 server/gstLookup.mjs        server-only logic shared by api handlers
 public/                     static assets; public/studio/ holds PPT templates + LetterHead.pdf
 src/
@@ -58,18 +63,19 @@ src/
     auth/                   auth.js (client), StudioGuard.jsx, StudioLogin.jsx
     context/NavActionsContext.js
     context/InventoryContext.jsx                shared inventory loaded after authentication
+    features/dashboard/Dashboard.jsx           business overview and availability follow-up
     features/inventory/InventoryManager.jsx     site management and Excel import/export
+    features/inventory/inventoryDetails.js     monthly price totals, status filters and dates
     features/presentation/PPTGenerator.jsx      proposal builder (pptxgenjs)
     features/invoice/InvoiceGenerator.jsx       invoice form + live PDF preview
     features/invoice/invoicePdf.js              invoice maths + PDF rendering (pdf-lib)
-    features/inventory/InventoryManager.jsx      staff inventory browser and CEO imports
   shared/
-    data/siteList.js        original 18 sites, offered for import into an empty inventory
+    data/siteList.js        optional starter list for an empty inventory
     hooks/useMediaQuery.js  useIsMobile()
   styles/
     minaal.css              website design system (mn- prefix)
     scroll.css              scroll effects
-    studio.css              Studio styles (st-, ppt-, inv-, iv- prefixes)
+    studio.css              Studio styles (st-, ppt-, inv-, iv-, db- prefixes)
   App.css                   legacy styles still used by SEO, legal and IT pages
 ```
 
@@ -121,6 +127,7 @@ Do not edit `build/`, `node_modules/`, `.vercel/`, or `package-lock.json` by han
 | Proposal builder     | `src/styles/studio.css`    | `ppt-`       |
 | Invoice generator    | `src/styles/studio.css`    | `inv-`       |
 | Inventory            | `src/styles/studio.css`    | `iv-`        |
+| Dashboard            | `src/styles/studio.css`    | `db-`        |
 | IT site              | `src/it/components/IT.css` | `it-`        |
 
 Add new rules to the file for that area, using its prefix. Reuse existing CSS variables
@@ -193,12 +200,31 @@ Same steps as a public page, with the file in `src/website/pages/seo/`. City pag
 
 ### Add or change a hoarding/kiosk in the inventory
 
-Use **Studio → Inventory**. For an empty database, **Use 18 existing sites** offers an optional
+Use **Studio → Inventory**. For an empty database, **Use existing sites** offers an optional
 import from `src/shared/data/siteList.js`. A login never inserts or restores sites.
 The proposal builder and invoice generator use `useInventory()` for suggestions.
 Edits and removals use `_id` and `updatedAt` to detect stale records. Excel import matches
 addresses ignoring case and repeated spaces. Use Edit to rename an address.
 Keep dimensions in feet as strings for hoardings and use `poles` and `displays` for kiosks.
+
+Dashboard and Inventory work on phones and desktops. The CEO lands on Dashboard.
+Management lands on Inventory. Only CEOs can request `/api/inventory/list?view=dashboard`.
+Use the session verified by StudioGuard for dashboard access and navigation.
+`price` is the monthly rate in rupees. `priceUnit` is `site` for a hoarding, or `site`,
+`pole` or `display` for a kiosk. Compute monthly totals in paise. Count each site once.
+Exclude draft and missing prices. Available value uses monthly list prices.
+Booked value adds the actual totals of current and scheduled bookings once per site.
+The API sets `updatedBy` from the verified session for every edit and import.
+
+`availability` is `available`, `booked`, `hold` or `unavailable`. Store `nextAvailable` as
+YYYY-MM-DD in India. A booked site holds one `booking` with `clientName`, `startDate`,
+`endDate` and `bookedPrice` in rupees for the whole site and period. The end date is
+inclusive. Compute next availability on the server as the next calendar day, including
+on import. Changing to another status clears the booking. Holds require a manual date.
+Dates reached need confirmation
+before the site is counted as free or booked again. Older records with missing details
+appear under Needs attention. Blank price and availability groups in older spreadsheets
+preserve the corresponding saved data.
 
 ## 7. Feature notes
 
@@ -214,7 +240,7 @@ Keep dimensions in feet as strings for hoardings and use `poles` and `displays` 
   sets an `HttpOnly; Secure; SameSite=Strict` cookie (8h JWT signed with `JWT_SECRET`).
 - `src/studio/auth/auth.js` keeps only a cached `{email, role, name}` in `sessionStorage` for display.
   `StudioGuard` calls `/api/auth/me` on load. Never trust the cached copy for access control.
-- Roles: `ceo` (everything), `management` (proposal builder and full inventory access).
+- Roles: `ceo` (everything), `management` (proposal builder and full inventory access, including bookings).
 
 ### Invoice generator
 
@@ -250,9 +276,13 @@ Keep dimensions in feet as strings for hoardings and use `poles` and `displays` 
 | `RAPIDAPI_KEY`          | `api/gst/verify.mjs`              | GST verification provider key                                           |
 | `MONGODB_URI`           | `server/mongo.mjs`                | Server-only MongoDB connection string                                   |
 | `MONGODB_DB`            | `server/mongo.mjs`                | Database name (defaults to `minaal`), collection `hoardings`            |
+| `INVENTORY_DRAFT_PRICES` | `server/inventory.mjs`            | Optional JSON of exact addresses to draft prices for unpriced sites. Save in Studio to confirm. |
 
 Use a database user with read/write and index creation permissions on the inventory database.
-Allow connections from the Vercel runtime. Use a separate database for development.
+Use a separate database for development. Atlas must allow the outbound IPs of the deployed
+Vercel functions. A developer's IP only covers local requests. If Studio returns 503, check
+the Vercel runtime logs for `/api/inventory/list`. For `MongoServerSelectionError`, check
+Atlas → Database & Network Access → IP Access List, cluster state and DNS before changing credentials.
 
 To make a bcrypt hash: `node -e "console.log(require('bcryptjs').hashSync('PASSWORD', 12))"`.
 Env changes take effect only after a redeploy.
@@ -262,7 +292,7 @@ Env changes take effect only after a redeploy.
 - No rate limiting on `api/auth/login.mjs`. Suggested fix: Upstash Redis via the Vercel Marketplace.
 - `jszip` is used by the PPTX import but is only a transitive dependency. Add it to `package.json`
   before relying on it in new code.
-- No unit tests. If you add tests, put them next to the file as `*.test.js` and run with `npm test`.
+- Put new tests next to the file as `*.test.js`. CRA runs the tests under `src/`, Node runs the server tests.
 - `src/website/pages/seo/BillboardAdvertisingRajkot..jsx` has a double dot in its name. It and
   `GujaratAdvertisingHub`, `HoardingsRajkot` and `GujaratOutdoorAdvertisingPage` have no route.
 - `README.md` and `COMPLETE_GUIDE.md` predate the current structure; this file is the current reference.

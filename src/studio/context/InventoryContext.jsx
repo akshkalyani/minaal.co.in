@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { indiaDate } from "../features/inventory/inventoryDetails";
 
 const InventoryContext = createContext(null);
 export const useInventory = () => useContext(InventoryContext);
@@ -23,10 +24,11 @@ async function request(path, method, body, signal) {
   return data;
 }
 
-export function InventoryProvider({ children }) {
+export function InventoryProvider({ children, dashboard }) {
   const [sites, setSites] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [today, setToday] = useState(indiaDate);
   const pending = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -36,7 +38,7 @@ export function InventoryProvider({ children }) {
     setLoading(true);
     setError("");
     try {
-      const data = await request("list", "GET", null, controller.signal);
+      const data = await request(dashboard ? "list?view=dashboard" : "list", "GET", null, controller.signal);
       if (!controller.signal.aborted) setSites(data.hoardings);
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -46,12 +48,22 @@ export function InventoryProvider({ children }) {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, []);
+  }, [dashboard]);
 
   useEffect(() => {
     refresh();
     return () => pending.current?.abort();
   }, [refresh]);
+
+  useEffect(() => {
+    const checkDate = () => setToday(indiaDate());
+    const timer = setInterval(checkDate, 60000);
+    window.addEventListener("focus", checkDate);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", checkDate);
+    };
+  }, []);
 
   const saveSite = useCallback(async (site) => {
     const data = await request("one", site._id ? "PUT" : "POST", site);
@@ -71,7 +83,7 @@ export function InventoryProvider({ children }) {
   }, [refresh]);
 
   return (
-    <InventoryContext.Provider value={{ sites, loading, error, refresh, saveSite, removeSite, importSites }}>
+    <InventoryContext.Provider value={{ sites, today, loading, error, refresh, saveSite, removeSite, importSites }}>
       {children}
     </InventoryContext.Provider>
   );

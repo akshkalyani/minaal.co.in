@@ -22,7 +22,7 @@ export default async function handler(req, res) {
   try {
     const ops = rows.map((row, i) => {
       rowNumber = Number.isSafeInteger(row?.sheetRow) && row.sheetRow >= 2 ? row.sheetRow : i + 2;
-      const site = parseSite(row);
+      const site = parseSite(row, user, { importing: true });
       const previous = seen.get(site.addressKey);
       if (previous) {
         throw new InventoryInputError(`This address also appears in row ${previous}.`);
@@ -31,7 +31,14 @@ export default async function handler(req, res) {
       return {
         updateOne: {
           filter: { addressKey: site.addressKey },
-          update: { ...siteUpdate(site), $setOnInsert: { source: "upload" } },
+          update: {
+            ...siteUpdate(site),
+            $setOnInsert: {
+              source: "upload",
+              ...(site.price == null && { price: null, priceUnit: "site" }),
+              ...(!site.availability && { availability: null, nextAvailable: null }),
+            },
+          },
           upsert: true,
         },
       };

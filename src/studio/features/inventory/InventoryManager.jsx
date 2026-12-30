@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   MdAdd,
   MdClose,
@@ -22,6 +23,9 @@ import { useInventory } from "../../context/InventoryContext";
 import { SITE_LIST } from "../../../shared/data/siteList";
 import InventoryDialog from "./InventoryDialog";
 import { downloadInventorySheet } from "./inventorySheet";
+import {
+  filterByStatus, formatDate, money, monthlyPaise, siteStatus, statuses, statusFilters, updatedTime,
+} from "./inventoryDetails";
 
 const filters = {
   "All sites": () => true,
@@ -31,14 +35,17 @@ const filters = {
 };
 
 function SiteTable({ sites, onAction }) {
+  const { today } = useInventory();
   return (
     <table className="iv-table" aria-label="Site inventory">
       <thead>
         <tr>
           <th>Site address</th>
-          <th>Type</th>
-          <th>Size or quantity</th>
-          <th>Backlit</th>
+          <th>Site details</th>
+          <th>Monthly price</th>
+          <th>Availability</th>
+          <th>Next available</th>
+          <th>Updated by</th>
           <th className="iv-actions">Actions</th>
         </tr>
       </thead>
@@ -50,25 +57,48 @@ function SiteTable({ sites, onAction }) {
               {site.label && site.label !== site.address && (
                 <div className="iv-label">{site.label}</div>
               )}
-            </td>
-            <td>
-              <span className={`iv-tag${site.isKiosk ? " iv-tag--kiosk" : ""}`}>
-                {site.isKiosk ? "Kiosk" : "Hoarding"}
-              </span>
-            </td>
-            <td className="iv-size">
-              {site.isKiosk
-                ? `${site.poles} poles · ${site.displays} displays`
-                : `${site.widthFt} × ${site.heightFt} ft`}
-            </td>
-            <td>
-              {site.backlit ? (
-                <span className="iv-lit">
-                  <MdWbSunny size={16} /> Yes
-                </span>
-              ) : (
-                <span className="iv-muted">No</span>
+              {site.booking && (
+                <div className="iv-client">
+                  <strong>{site.booking.clientName}</strong> · {money(site.booking.bookedPrice * 100)} total
+                  <div className="iv-label">{formatDate(site.booking.startDate)} – {formatDate(site.booking.endDate)}</div>
+                </div>
               )}
+            </td>
+            <td data-label="Site details">
+              <span className="iv-lit">
+                <span className={`iv-tag${site.isKiosk ? " iv-tag--kiosk" : ""}`}>
+                  {site.isKiosk ? "Kiosk" : "Hoarding"}
+                </span>
+                {site.backlit && <><MdWbSunny size={15} /> Backlit</>}
+              </span>
+              <div className="iv-label iv-size">
+                {site.isKiosk
+                  ? `${site.poles} poles · ${site.displays} displays`
+                  : `${site.widthFt} × ${site.heightFt} ft`}
+              </div>
+            </td>
+            <td data-label="Monthly price">
+              {site.price == null ? <span className="iv-muted">Not set</span> : (
+                <strong>{money(monthlyPaise(site))}</strong>
+              )}
+              {site.price != null && site.isKiosk && site.priceUnit && site.priceUnit !== "site" && (
+                <div className="iv-label">{money(site.price * 100)} / {site.priceUnit}</div>
+              )}
+            </td>
+            <td data-label="Availability">
+              <span className={`iv-status iv-status--${siteStatus(site, today)}`}>
+                {statuses[site.availability] || "Not set"}
+              </span>
+              {siteStatus(site, today) === "review" && <div className="iv-review">Review now</div>}
+              {site.booking?.startDate > today && <div className="iv-label">Scheduled</div>}
+              {site.availability === "booked" && !site.booking && <div className="iv-review">Add details</div>}
+            </td>
+            <td data-label="Next available">
+              {site.availability === "available" ? "Now" : site.nextAvailable ? formatDate(site.nextAvailable) : "—"}
+            </td>
+            <td data-label="Updated by">
+              {site.updatedBy || <span className="iv-muted">Not recorded</span>}
+              <div className="iv-label">{updatedTime(site.updatedAt)}</div>
             </td>
             <td className="iv-actions">
               <button
@@ -139,7 +169,9 @@ function EmptyInventory({ onAction }) {
 }
 
 export default function InventoryManager() {
-  const { sites, loading, error, refresh } = useInventory();
+  const { sites, today, loading, error, refresh } = useInventory();
+  const [params, setParams] = useSearchParams();
+  const status = Object.hasOwn(statusFilters, params.get("status")) ? params.get("status") : "";
   const setNavSlot = useNavActions();
   const [dialog, setDialog] = useState(null);
   const [query, setQuery] = useState("");
@@ -172,7 +204,8 @@ export default function InventoryManager() {
   const clearFilters = useCallback(() => {
     setFilter("All sites");
     setQuery("");
-  }, []);
+    setParams({}, { replace: true });
+  }, [setParams]);
 
   const onSaved = (message) => {
     if (dialog.mode === "add" || dialog.mode === "import") clearFilters();
@@ -180,14 +213,15 @@ export default function InventoryManager() {
     setDialog(null);
   };
 
+  const matching = useMemo(() => filterByStatus(sites, status, today), [sites, status, today]);
   const filtered = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/);
-    return sites.filter((site) => {
+    return matching.filter((site) => {
       if (!filters[filter](site)) return false;
-      const text = `${site.address} ${site.label || ""}`.toLowerCase();
+      const text = `${site.address} ${site.label || ""} ${site.booking?.clientName || ""}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
-  }, [sites, filter, query]);
+  }, [matching, filter, query]);
 
   return (
     <div className="st-page iv-page">
@@ -238,18 +272,27 @@ export default function InventoryManager() {
                   onClick={() => setFilter(name)}
                   aria-pressed={filter === name}
                 >
-                  {name} <span>{sites.filter(matches).length}</span>
+                  {name} <span>{matching.filter(matches).length}</span>
                 </button>
               ))}
             </div>
             <div className="iv-tools">
+              <select
+                className="st-field__select iv-status-filter" aria-label="Filter by availability or price"
+                value={status} onChange={(event) => setParams(event.target.value ? { status: event.target.value } : {})}
+              >
+                <option value="">All statuses</option>
+                {Object.entries(statusFilters).map(([key, label]) => (
+                  <option key={key} value={key}>{label}</option>
+                ))}
+              </select>
               <label className="iv-search">
                 <MdSearch size={20} />
                 <input
                   className="st-field__input"
                   type="search"
-                  aria-label="Search by address or name"
-                  placeholder="Search address or name"
+                  aria-label="Search by address, site or client"
+                  placeholder="Search site or client"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />

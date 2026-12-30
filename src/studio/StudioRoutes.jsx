@@ -5,6 +5,7 @@ import { studioPath } from "./studioPaths";
 const StudioLogin = lazy(() => import("./auth/StudioLogin.jsx"));
 const StudioGuard = lazy(() => import("./auth/StudioGuard.jsx"));
 const StudioLayout = lazy(() => import("./StudioLayout.jsx"));
+const Dashboard = lazy(() => import("./features/dashboard/Dashboard.jsx"));
 const PPTGenerator = lazy(
   () => import("./features/presentation/PPTGenerator.jsx"),
 );
@@ -28,6 +29,7 @@ const StudioRoutes = () => (
     <Route index element={<StudioLogin />} />
     <Route element={<StudioGuard />}>
       <Route element={<StudioLayout />}>
+        <Route path="dashboard" element={<Dashboard />} />
         <Route path="ppt" element={<PPTGenerator />} />
         <Route path="inventory" element={<InventoryManager />} />
         <Route path="invoice" element={<InvoiceGenerator />} />

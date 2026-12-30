@@ -4,6 +4,8 @@ import { login, getSession } from "./auth";
 import "../../styles/studio.css";
 import { studioPath } from "../studioPaths";
 
+const startPage = (session) => studioPath(session.role === "ceo" ? "dashboard" : "inventory");
+
 const localLoginErrors = {
   403: "Open Studio on localhost to sign in.",
   404: "Start Studio with npx vercel dev --listen 3000 to enable sign-in.",
@@ -19,7 +21,8 @@ const StudioLogin = () => {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (getSession()) navigate(studioPath("/ppt"), { replace: true });
+    const session = getSession();
+    if (session) navigate(startPage(session), { replace: true });
   }, [navigate]);
 
   const handleSubmit = async (e) => {
@@ -29,7 +32,7 @@ const StudioLogin = () => {
     try {
       const session = await login(email, password);
       if (session) {
-        navigate(studioPath("/ppt"), { replace: true });
+        navigate(startPage(session), { replace: true });
       } else {
         setError("Invalid credentials. Please check and try again.");
       }
