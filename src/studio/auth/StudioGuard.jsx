@@ -4,21 +4,21 @@ import { studioPath } from "../studioPaths";
 import { fetchSession } from "./auth";
 
 const StudioGuard = () => {
-  const [state, setState] = useState("checking");
+  const [session, setSession] = useState(undefined);
 
   useEffect(() => {
     let live = true;
     fetchSession()
-      .then((s) => live && setState(s ? "ok" : "out"))
-      .catch(() => live && setState("out"));
+      .then((s) => live && setSession(s))
+      .catch(() => live && setSession(null));
     return () => {
       live = false;
     };
   }, []);
 
-  if (state === "checking") return null;
-  if (state === "out") return <Navigate to={studioPath()} replace />;
-  return <Outlet />;
+  if (session === undefined) return null;
+  if (!session) return <Navigate to={studioPath()} replace />;
+  return <Outlet context={session} />;
 };
 
 export default StudioGuard;

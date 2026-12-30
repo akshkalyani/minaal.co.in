@@ -14,7 +14,7 @@ export default async function handler(req, res) {
 
   try {
     const version = req.method === "POST" ? null : siteVersion(req.body);
-    const site = req.method === "DELETE" ? null : parseSite(req.body);
+    const site = req.method === "DELETE" ? null : parseSite(req.body, user);
     const sites = await getHoardingsCollection();
 
     if (req.method === "POST") {

@@ -1,4 +1,4 @@
-// Optional first import for an empty Studio inventory.
+// Minaal's own site inventory — shared by the proposal builder and the invoice generator.
 export const SITE_LIST = [
   {
     label: "YAGNIK ROAD, NR. MALAVIYA CHOWK (PREMIUM SOLO) — 20×10 Backlit",

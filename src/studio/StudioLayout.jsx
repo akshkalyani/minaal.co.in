@@ -1,18 +1,26 @@
 import React, { useState, useRef, useEffect } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { MdLogout, MdSlideshow, MdReceiptLong, MdOutlineInventory2 } from "react-icons/md";
-import { getSession, logout } from "./auth/auth";
+import { NavLink, Outlet, useLocation, useMatch, useNavigate, useOutletContext } from "react-router-dom";
+import { MdLogout, MdSlideshow, MdReceiptLong, MdOutlineInventory2, MdOutlineDashboard } from "react-icons/md";
+import { logout } from "./auth/auth";
 import { NavActionsContext } from "./context/NavActionsContext";
 import { InventoryProvider } from "./context/InventoryContext";
 import "../styles/studio.css";
 import { studioPath } from "./studioPaths";
 
 const StudioLayout = () => {
-  const session = getSession();
+  const session = useOutletContext();
+  const isCEO = session?.role === "ceo";
+  const dashboard = Boolean(useMatch(studioPath("dashboard"))) && isCEO;
   const navigate = useNavigate();
   const [navSlot, setNavSlot] = useState(null);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const avatarRef = useRef(null);
+  const mainRef = useRef(null);
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    mainRef.current.scrollTop = 0;
+  }, [pathname]);
 
   const handleLogout = () => {
     logout();
@@ -38,8 +46,11 @@ const StudioLayout = () => {
   return (
     <>
       <div className="st-mobile-wall">
-        <strong>Studio requires a desktop browser.</strong>
+        <strong>This tool requires a desktop browser.</strong>
         Please open this page on a laptop or desktop.
+        <NavLink to={studioPath(isCEO ? "dashboard" : "inventory")}>
+          {isCEO ? "Go to dashboard" : "Go to inventory"}
+        </NavLink>
       </div>
 
       <NavActionsContext.Provider value={setNavSlot}>
@@ -52,10 +63,21 @@ const StudioLayout = () => {
             </div>
 
             <nav className="st-topnav__nav">
+              {isCEO && (
+                <NavLink
+                  to={studioPath("dashboard")}
+                  className={({ isActive }) =>
+                    `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
+                  }
+                >
+                  <MdOutlineDashboard size={16} />
+                  Dashboard
+                </NavLink>
+              )}
               <NavLink
                 to={studioPath("/ppt")}
                 className={({ isActive }) =>
-                  `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
+                  `st-tnav-link st-desktop-only${isActive ? " st-tnav-link--active" : ""}`
                 }
               >
                 <MdSlideshow size={15} />
@@ -70,11 +92,11 @@ const StudioLayout = () => {
                 <MdOutlineInventory2 size={15} />
                 Inventory
               </NavLink>
-              {session?.role === "ceo" && (
+              {isCEO && (
                 <NavLink
                   to={studioPath("/invoice")}
                   className={({ isActive }) =>
-                    `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
+                    `st-tnav-link st-desktop-only${isActive ? " st-tnav-link--active" : ""}`
                   }
                 >
                   <MdReceiptLong size={15} />
@@ -119,9 +141,9 @@ const StudioLayout = () => {
             </div>
           </header>
 
-          <main className="st-main">
-            <InventoryProvider>
-              <Outlet />
+          <main className="st-main" ref={mainRef}>
+            <InventoryProvider key={dashboard ? "dashboard" : "inventory"} dashboard={dashboard}>
+              <Outlet context={session} />
             </InventoryProvider>
           </main>
         </div>
