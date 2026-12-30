@@ -137,11 +137,11 @@ function SiteFields({ site }) {
         </div>
         {availability === "booked" && (
           <fieldset className="iv-booking">
-            <legend>Booking details</legend>
+            <legend>{site?.booking?.campaignName || "Booking details"}</legend>
             <div className="st-field-row">
               <label className="st-field">
                 Client name
-                <input className="st-field__input" name="clientName" required maxLength={150}
+                <input className="st-field__input" name="clientName" required maxLength={150} readOnly={!!site?.booking?.campaignId}
                   defaultValue={site?.booking?.clientName || ""} placeholder="Client or company" />
               </label>
               <label className="st-field">
@@ -166,7 +166,8 @@ function SiteFields({ site }) {
               </label>
             </div>
             <p className="iv-audit" aria-live="polite">
-              Enter the agreed total for the whole site and booking period.{" "}
+              {site?.booking?.campaignId ? "To change the client for all sites, edit the campaign. " :
+                "Enter the agreed total for the whole site and booking period. "}
               {calculatedDate ? `Next available on ${formatDate(calculatedDate)}.` : "The site opens up the day after the end date."}
             </p>
           </fieldset>
@@ -275,6 +276,8 @@ export default function InventoryDialog({ dialog, onClose, onSaved }) {
           priceUnit: form.get("priceUnit") || "site",
           availability: form.get("availability"),
           booking: form.get("availability") === "booked" ? {
+            campaignId: site?.booking?.campaignId,
+            campaignName: site?.booking?.campaignName,
             clientName: form.get("clientName").trim(),
             startDate: form.get("startDate"),
             endDate: form.get("endDate"),

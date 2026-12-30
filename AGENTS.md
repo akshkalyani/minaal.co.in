@@ -208,6 +208,10 @@ addresses ignoring case and repeated spaces. Use Edit to rename an address.
 Keep dimensions in feet as strings for hoardings and use `poles` and `displays` for kiosks.
 
 Dashboard and Inventory work on phones and desktops. The CEO lands on Dashboard.
+CEOs and management create and edit whole campaigns from Inventory. CEOs also have these actions on Dashboard.
+Campaign updates check all original site versions, release deselected sites and book added sites in one MongoDB
+transaction (requires Atlas or a replica set). Each booking retains campaignId and
+campaignName during editing and Excel export/import. Legacy bookings group by client.
 Management lands on Inventory. Only CEOs can request `/api/inventory/list?view=dashboard`.
 Use the session verified by StudioGuard for dashboard access and navigation.
 `price` is the monthly rate in rupees. `priceUnit` is `site` for a hoarding, or `site`,
@@ -244,6 +248,11 @@ preserve the corresponding saved data.
 
 ### Invoice generator
 
+- The CEO's Dashboard → Generate invoice opens an editable draft. Only the selected site ID
+  and version travel in route state. `bookingInvoice.js` groups sites still marked Booked
+  by campaign ID and exact client name ignoring case and extra spaces. Each agreed total is a single fixed
+  charge before GST. Mixed booking periods appear on individual lines. Draft edits do
+  not update inventory and opening a draft does not issue an invoice.
 - `invoicePdf.js` is the single source of truth for invoice maths **and** PDF layout. The live
   preview (an `<iframe>` of the real PDF) and the download both call `generateInvoicePdf`. Never
   draw invoice content anywhere else.

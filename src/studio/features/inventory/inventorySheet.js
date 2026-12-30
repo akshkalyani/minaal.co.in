@@ -3,7 +3,7 @@ import { statuses, updatedTime } from "./inventoryDetails";
 const headers = [
   "Address", "Label", "Width (ft)", "Height (ft)", "Backlit", "Kiosk", "Poles", "Displays",
   "Monthly price (INR)", "Price unit", "Availability", "Next available", "Updated by", "Updated at (IST)",
-  "Client name", "Booking start", "Booking end", "Actual booked price (INR)",
+  "Client name", "Booking start", "Booking end", "Actual booked price (INR)", "Campaign name", "Campaign ID",
 ];
 
 const normalize = (text) => String(text).toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -43,6 +43,8 @@ export async function readInventorySheet(file) {
   const start = column("bookingstart", "bookingstartdate", "startdate");
   const end = column("bookingend", "bookingenddate", "enddate");
   const bookedPrice = column("actualbookedpriceinr", "actualbookedprice", "bookedprice", "bookedpriceinr");
+  const campaign = column("campaignname");
+  const id = column("campaignid");
   const sites = [];
   const seen = new Set();
   rows.forEach((row, index) => {
@@ -59,6 +61,7 @@ export async function readInventorySheet(file) {
       return [date.y, date.m, date.d].map((v) => String(v).padStart(2, "0")).join("-");
     };
     const booking = {
+      ...(cell(id) || cell(campaign) ? { campaignId: cell(id), campaignName: cell(campaign) } : {}),
       clientName: cell(client), startDate: dateCell(start), endDate: dateCell(end), bookedPrice: cell(bookedPrice),
     };
     sites.push({
@@ -90,7 +93,7 @@ export async function downloadInventorySheet(sites) {
   const book = utils.book_new();
   const appendSheet = (name, rows) => {
     const sheet = utils.aoa_to_sheet([headers, ...rows]);
-    sheet["!cols"] = [48, 36, 14, 14, 12, 12, 10, 12, 22, 15, 18, 20, 26, 30, 32, 18, 18, 28].map((wch) => ({ wch }));
+    sheet["!cols"] = [48, 36, 14, 14, 12, 12, 10, 12, 22, 15, 18, 20, 26, 30, 32, 18, 18, 28, 32, 40].map((wch) => ({ wch }));
     utils.book_append_sheet(book, sheet, name);
   };
   appendSheet("Inventory", (sites || []).map((site) => [
@@ -101,7 +104,7 @@ export async function downloadInventorySheet(sites) {
     statuses[site.availability] || "", site.nextAvailable || "",
     site.updatedBy || "", updatedTime(site.updatedAt) || "",
     site.booking?.clientName || "", site.booking?.startDate || "", site.booking?.endDate || "",
-    site.booking?.bookedPrice ?? "",
+    site.booking?.bookedPrice ?? "", site.booking?.campaignName || "", site.booking?.campaignId || "",
   ]));
   if (!sites) {
     appendSheet("Examples", [
