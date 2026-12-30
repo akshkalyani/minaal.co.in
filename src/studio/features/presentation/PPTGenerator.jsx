@@ -5,7 +5,13 @@ import React, {
   useEffect,
   useMemo,
 } from "react";
-import { MdPhone, MdEmail, MdLanguage } from "react-icons/md";
+import {
+  MdPhone, MdEmail, MdLanguage, MdAdd, MdAddPhotoAlternate, MdClose, MdOutlineSave,
+  MdChevronLeft, MdChevronRight, MdRemove, MdOutlineSlideshow, MdOutlinePictureAsPdf,
+  MdOutlineFileDownload, MdOutlineFolderOpen, MdOutlineImage, MdOutlineTune,
+  MdOutlineAddPhotoAlternate, MdOutlineGridOn, MdOutlineEdit, MdMoreVert,
+  MdOutlineWbSunny, MdOutlineDelete, MdOutlineSwapHoriz, MdOutlineBusiness, MdOutlineViewWeek, MdOutlineDvr, MdOutlineLayers,
+} from "react-icons/md";
 import { useNavActions } from "../../context/NavActionsContext";
 import { useInventory } from "../../context/InventoryContext";
 
@@ -486,7 +492,78 @@ async function renderPhotoToCanvas(
 
 // ── Slide preview ───────────────────────────────────────────────
 
-const SlidePreview = ({ slide, proposal }) => {
+const InfoBox = ({ cls, label, value }) => (
+  <div className={`ppt-preview__info ${cls}`}>
+    <div className="ppt-preview__label">{label}</div>
+    <div className="ppt-preview__value">{value || "—"}</div>
+  </div>
+);
+
+function PhotoTarget({ choose, applyPhoto }) {
+  const [over, setOver] = useState(false);
+  return (
+    <button className="ppt-photo-target" data-over={over} onClick={choose}
+      onDragOver={event => { event.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={event => {
+        event.preventDefault();
+        setOver(false);
+        applyPhoto(event.dataTransfer.files[0]);
+      }}>
+      <svg viewBox="0 0 210 116" fill="none" aria-hidden="true">
+        <circle cx="150" cy="45" r="36" fill="var(--st-brand)" />
+        <path d="M9 104Q46 55 97 88T201 94V106H9Z" fill="#c5dbcb" />
+        <path d="M68 106Q135 50 203 104Z" fill="#8ab49c" />
+        <path d="M77 69V105M125 69V105" stroke="currentColor" strokeWidth="7" />
+        <rect x="41" y="15" width="120" height="65" rx="5" fill="white" stroke="currentColor" strokeWidth="5" />
+        <path d="M48 72L80 40L103 61L121 45L154 72Z" fill="#8ab49c" />
+        <circle cx="107" cy="35" r="8" fill="var(--st-brand)" />
+        <path d="M6 106H204M35 84H167" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+      </svg>
+      <strong><MdAddPhotoAlternate /> Add site photo</strong>
+      <span>Choose an image or drop it here</span>
+    </button>
+  );
+}
+
+function SlideNavigation({ index, count, select }) {
+  return (
+    <div className="ppt-toolbar__slidenav">
+      <button aria-label="Previous slide" disabled={index === 0} onClick={() => select(index - 1)}>
+        <MdChevronLeft size={21} />
+      </button>
+      <span aria-live="polite">Slide {index + 1} of {count}</span>
+      <button aria-label="Next slide" disabled={index === count - 1} onClick={() => select(index + 1)}>
+        <MdChevronRight size={21} />
+      </button>
+    </div>
+  );
+}
+
+function Presentation({ slides, proposal, start, close }) {
+  const dialog = useRef(null);
+  const [index, select] = useState(start);
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return (
+    <dialog ref={dialog} className="ppt-presentation" aria-label="Proposal preview"
+      onCancel={close} onKeyDown={e => {
+        if (e.key === "ArrowRight") select(i => Math.min(slides.length - 1, i + 1));
+        if (e.key === "ArrowLeft") select(i => Math.max(0, i - 1));
+      }}>
+      <SlidePreview slide={slides[index]} proposal={proposal} />
+      <footer>
+        <SlideNavigation index={index} count={slides.length} select={select} />
+        <button className="st-btn" onClick={close}><MdClose /> Close preview</button>
+      </footer>
+    </dialog>
+  );
+}
+
+const SlidePreview = ({ slide, proposal, choose, applyPhoto }) => {
   const photoStyle = slide.photo
     ? {
         objectFit: slide.fit || "cover",
@@ -498,13 +575,6 @@ const SlidePreview = ({ slide, proposal }) => {
         height: "100%",
       }
     : {};
-
-  const InfoBox = ({ cls, label, value }) => (
-    <div className={`ppt-preview__info ${cls}`}>
-      <div className="ppt-preview__label">{label}</div>
-      <div className="ppt-preview__value">{value || "—"}</div>
-    </div>
-  );
 
   if (slide.type === "cover")
     return (
@@ -616,9 +686,7 @@ const SlidePreview = ({ slide, proposal }) => {
       <div className="ppt-preview__photo">
         {slide.photo ? (
           <img src={slide.photo} alt="" style={photoStyle} />
-        ) : (
-          <span className="ppt-preview__empty">Add a hoarding photo</span>
-        )}
+        ) : choose ? <PhotoTarget choose={choose} applyPhoto={applyPhoto} /> : null}
       </div>
       <InfoBox
         cls="ppt-preview__info--addr"
@@ -784,6 +852,7 @@ const ContentTab = ({
   dropZoneDragging,
   setDropZoneDragging,
   applyPhoto,
+  photoMode,
 }) => {
   const upd = (patch) => updateSlide(slideIdx, patch);
   const { sites, error } = useInventory();
@@ -795,7 +864,6 @@ const ContentTab = ({
       .toLowerCase()
       .split(/\s+/)
       .filter(Boolean);
-    if (!words.length) return [];
     return sites.filter((site) => {
       const text = `${site.address} ${site.label}`.toLowerCase();
       return words.every((word) => text.includes(word));
@@ -834,8 +902,8 @@ const ContentTab = ({
     return (
       <div className="ppt-tab-content">
         <div className="st-field">
-          <label className="st-field__label">Terms — one per line</label>
-          <textarea
+          <label className="st-field__label" htmlFor="ppt-terms-one-per-line">Terms — one per line</label>
+          <textarea id="ppt-terms-one-per-line"
             className="st-field__textarea"
             style={{ minHeight: 300, fontSize: "0.8125rem", lineHeight: 1.6 }}
             value={slide.terms || ""}
@@ -849,8 +917,8 @@ const ContentTab = ({
     return (
       <div className="ppt-tab-content">
         <div className="st-field">
-          <label className="st-field__label">Slide title</label>
-          <input
+          <label className="st-field__label" htmlFor="ppt-slide-title">Slide title</label>
+          <input id="ppt-slide-title"
             className="st-field__input"
             placeholder={proposal}
             value={slide.title || ""}
@@ -858,8 +926,8 @@ const ContentTab = ({
           />
         </div>
         <div className="st-field">
-          <label className="st-field__label">Client name</label>
-          <input
+          <label className="st-field__label" htmlFor="ppt-client-name">Client name</label>
+          <input id="ppt-client-name"
             className="st-field__input"
             placeholder="Your Client"
             value={slide.clientName || ""}
@@ -874,231 +942,227 @@ const ContentTab = ({
 
   return (
     <div className="ppt-tab-content">
-      <div className="st-field">
-        <label className="st-field__label">Slide title</label>
-        <input
-          className="st-field__input"
-          placeholder="Accelerate Your Brand!"
-          value={slide.title || ""}
-          onChange={(e) => upd({ title: e.target.value })}
-        />
-      </div>
-      <div className="st-field ppt-addr-wrap">
-        <label className="st-field__label">Location address</label>
-        <textarea
-          className="st-field__textarea"
-          placeholder="Dr. Yagnik Road, Rajkot"
-          value={slide.address || ""}
-          onChange={(e) => {
-            upd({ address: e.target.value });
-            setSearching(true);
-          }}
-          onFocus={() => setSearching(true)}
-          onBlur={() => setSearching(false)}
-          style={{ minHeight: 70 }}
-        />
-        {error && <small>Site suggestions are unavailable. You can still enter an address.</small>}
-        {addrSuggestions.length > 0 && (
-          <div className="ppt-addr-suggestions">
-            {addrSuggestions.map((site, i) => (
-              <button
-                key={i}
-                className="ppt-addr-suggestion"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  selectSite(site);
-                }}
-              >
-                <span>{site.label && site.label !== site.address ? `${site.label} · ${site.address}` : site.address}</span>
-                {site.isKiosk && (
-                  <span className="ppt-addr-suggestion__tag">Kiosk</span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className="ppt-toggle-row">
-        <span>Backlit</span>
-        <label className="ppt-toggle">
-          <input
-            type="checkbox"
-            checked={slide.backlit !== false}
-            onChange={(e) => upd({ backlit: e.target.checked })}
-          />
-          <span className="ppt-toggle__track" />
-        </label>
-      </div>
-      <div className="ppt-toggle-row">
-        <span>Kiosk</span>
-        <label className="ppt-toggle">
-          <input
-            type="checkbox"
-            checked={!!slide.isKiosk}
-            onChange={(e) => upd({ isKiosk: e.target.checked })}
-          />
-          <span className="ppt-toggle__track" />
-        </label>
-      </div>
-      {slide.isKiosk ? (
-        <div className="st-field-row">
-          <div className="st-field">
-            <label className="st-field__label">Poles</label>
-            <input
-              className="st-field__input"
-              type="number"
-              placeholder="3"
-              value={slide.poles || ""}
-              onChange={(e) => upd({ poles: e.target.value })}
-            />
-          </div>
-          <div className="st-field">
-            <label className="st-field__label">Displays</label>
-            <input
-              className="st-field__input"
-              type="number"
-              placeholder="4"
-              value={slide.displays || ""}
-              onChange={(e) => upd({ displays: e.target.value })}
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="st-field-row">
-          <div className="st-field">
-            <label className="st-field__label">Width (ft)</label>
-            <input
-              className="st-field__input"
-              type="number"
-              placeholder="20"
-              value={slide.widthFt || ""}
-              onChange={(e) => upd({ widthFt: e.target.value })}
-            />
-          </div>
-          <div className="st-field">
-            <label className="st-field__label">Height (ft)</label>
-            <input
-              className="st-field__input"
-              type="number"
-              placeholder="10"
-              value={slide.heightFt || ""}
-              onChange={(e) => upd({ heightFt: e.target.value })}
-            />
-          </div>
-        </div>
-      )}
-      <div className="st-field-row">
+      {!photoMode ? <>
         <div className="st-field">
-          <label className="st-field__label">Monthly rate</label>
-          <input
+          <label className="st-field__label" htmlFor="ppt-slide-title">Slide title</label>
+          <input id="ppt-slide-title"
             className="st-field__input"
-            placeholder="₹25,000"
-            value={slide.rate || ""}
-            onChange={(e) => upd({ rate: e.target.value })}
-            onBlur={(e) => {
-              const f = fmtRate(e.target.value);
-              if (f !== e.target.value) upd({ rate: f });
-            }}
+            placeholder="Accelerate Your Brand!"
+            value={slide.title || ""}
+            onChange={(e) => upd({ title: e.target.value })}
           />
+        </div>
+        <div className="st-field ppt-addr-wrap" onBlur={e => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setSearching(false);
+        }}>
+          <label className="st-field__label" htmlFor="ppt-location-address">Location address</label>
+          <textarea id="ppt-location-address"
+            className="st-field__textarea"
+            placeholder="Search inventory or enter a location"
+            value={slide.address || ""}
+            onChange={(e) => {
+              upd({ address: e.target.value });
+              setSearching(true);
+            }}
+            onFocus={() => setSearching(true)}
+            onKeyDown={e => { if (e.key === "Escape") setSearching(false); }}
+            style={{ minHeight: 70 }}
+          />
+          {error && <small>Site suggestions are unavailable. You can still enter an address.</small>}
+          {addrSuggestions.length > 0 && (
+            <div className="ppt-addr-suggestions">
+              {addrSuggestions.map((site, i) => (
+                <button
+                  key={i}
+                  className="ppt-addr-suggestion"
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => selectSite(site)}
+                >
+                  <span>{site.label && site.label !== site.address ? `${site.label} · ${site.address}` : site.address}</span>
+                  {site.isKiosk && (
+                    <span className="ppt-addr-suggestion__tag">Kiosk</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="st-field">
-          <label className="st-field__label">Special rate</label>
-          <input
-            className="st-field__input"
-            placeholder="₹20,000"
-            value={slide.specialRate || ""}
-            onChange={(e) => upd({ specialRate: e.target.value })}
-            onBlur={(e) => {
-              const f = fmtRate(e.target.value);
-              if (f !== e.target.value) upd({ specialRate: f });
-            }}
-          />
+          <span className="st-field__label">Site type</span>
+          <div className="ppt-pills">
+            <button aria-pressed={!slide.isKiosk} onClick={() => upd({ isKiosk: false })}><MdOutlineDvr /> Hoarding</button>
+            <button aria-pressed={!!slide.isKiosk} onClick={() => upd({ isKiosk: true })}><MdOutlineViewWeek /> Kiosk</button>
+          </div>
         </div>
-      </div>
-      <div className="st-field">
-        <label className="st-field__label">Photo</label>
-        {slide.photo ? (
-          <div className="ppt-photo-section">
-            <div className="ppt-photo-row">
-              <div className="ppt-photo-preview">
-                <img src={slide.photo} alt="" />
-              </div>
-              <div className="ppt-photo-btns">
-                <button
-                  className="ppt-replace-btn"
-                  onClick={() => photoRef.current?.click()}
-                >
-                  ↺ Replace
-                </button>
-                <button
-                  className="ppt-remove-btn"
-                  onClick={() => upd({ photo: "" })}
-                >
-                  🗑 Remove
-                </button>
-              </div>
+        <div className="ppt-toggle-row">
+          <span><MdOutlineWbSunny /> Backlit</span>
+          <label className="ppt-toggle">
+            <input type="checkbox" aria-label="Backlit" checked={slide.backlit !== false}
+              onChange={e => upd({ backlit: e.target.checked })} />
+            <span className="ppt-toggle__track" />
+          </label>
+        </div>
+        {slide.isKiosk ? (
+          <div className="st-field-row">
+            <div className="st-field">
+              <label className="st-field__label" htmlFor="ppt-poles">Poles</label>
+              <input id="ppt-poles"
+                className="st-field__input"
+                type="number"
+                placeholder="3"
+                value={slide.poles || ""}
+                onChange={(e) => upd({ poles: e.target.value })}
+              />
+            </div>
+            <div className="st-field">
+              <label className="st-field__label" htmlFor="ppt-displays">Displays</label>
+              <input id="ppt-displays"
+                className="st-field__input"
+                type="number"
+                placeholder="4"
+                value={slide.displays || ""}
+                onChange={(e) => upd({ displays: e.target.value })}
+              />
             </div>
           </div>
         ) : (
-          <div
-            className={`ppt-drop${dropZoneDragging ? " ppt-drop--over" : ""}`}
-            role="button"
-            tabIndex={0}
-            onClick={() => photoRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                photoRef.current?.click();
-              }
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDropZoneDragging(true);
-            }}
-            onDragLeave={() => setDropZoneDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDropZoneDragging(false);
-              applyPhoto(e.dataTransfer.files[0]);
-            }}
-          >
-            <div className="ppt-drop__icon">↑</div>
-            <strong>Choose photo or drop here</strong>
-            <small>JPG, PNG or WebP</small>
+          <div className="st-field-row">
+            <div className="st-field">
+              <label className="st-field__label" htmlFor="ppt-width-ft">Width (ft)</label>
+              <input id="ppt-width-ft"
+                className="st-field__input"
+                type="number"
+                placeholder="20"
+                value={slide.widthFt || ""}
+                onChange={(e) => upd({ widthFt: e.target.value })}
+              />
+            </div>
+            <div className="st-field">
+              <label className="st-field__label" htmlFor="ppt-height-ft">Height (ft)</label>
+              <input id="ppt-height-ft"
+                className="st-field__input"
+                type="number"
+                placeholder="10"
+                value={slide.heightFt || ""}
+                onChange={(e) => upd({ heightFt: e.target.value })}
+              />
+            </div>
           </div>
         )}
-      </div>
-
-      <div className="st-field">
-        <label className="st-field__label">Image fit</label>
-        <div className="ppt-seg">
-          <button
-            className={`ppt-seg__btn${(slide.fit || "cover") === "contain" ? " ppt-seg__btn--active" : ""}`}
-            onClick={() => upd({ fit: "contain" })}
-          >
-            Fit
-          </button>
-          <button
-            className={`ppt-seg__btn${(slide.fit || "cover") === "cover" ? " ppt-seg__btn--active" : ""}`}
-            onClick={() => upd({ fit: "cover" })}
-          >
-            Fill
-          </button>
+        <div className="st-field-row">
+          <div className="st-field">
+            <label className="st-field__label" htmlFor="ppt-monthly-rate">Monthly rate</label>
+            <input id="ppt-monthly-rate"
+              className="st-field__input"
+              placeholder="₹25,000"
+              value={slide.rate || ""}
+              onChange={(e) => upd({ rate: e.target.value })}
+              onBlur={(e) => {
+                const f = fmtRate(e.target.value);
+                if (f !== e.target.value) upd({ rate: f });
+              }}
+            />
+          </div>
+          <div className="st-field">
+            <label className="st-field__label" htmlFor="ppt-special-rate">Special rate</label>
+            <input id="ppt-special-rate"
+              className="st-field__input"
+              placeholder="₹20,000"
+              value={slide.specialRate || ""}
+              onChange={(e) => upd({ specialRate: e.target.value })}
+              onBlur={(e) => {
+                const f = fmtRate(e.target.value);
+                if (f !== e.target.value) upd({ specialRate: f });
+              }}
+            />
+          </div>
         </div>
-        <p className="ppt-fit-hint">
-          {(slide.fit || "cover") === "contain"
-            ? "Fit shows the entire photo without cropping."
-            : "Fill crops the photo to fill the frame."}
+      </> : <>
+        <div className="st-field">
+          <label className="st-field__label">Photo</label>
+          {slide.photo ? (
+            <div className="ppt-photo-section">
+              <div className="ppt-photo-row">
+                <div className="ppt-photo-preview">
+                  <img src={slide.photo} alt="" />
+                </div>
+                <div className="ppt-photo-btns">
+                  <button
+                    className="ppt-replace-btn"
+                    onClick={() => photoRef.current?.click()}
+                  >
+                    <MdOutlineSwapHoriz size={17} /> Replace
+                  </button>
+                  <button
+                    className="ppt-remove-btn"
+                    onClick={() => upd({ photo: "" })}
+                  >
+                    <MdOutlineDelete size={17} /> Remove
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div
+              className={`ppt-drop${dropZoneDragging ? " ppt-drop--over" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => photoRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  photoRef.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDropZoneDragging(true);
+              }}
+              onDragLeave={() => setDropZoneDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDropZoneDragging(false);
+                applyPhoto(e.dataTransfer.files[0]);
+              }}
+            >
+              <MdOutlineAddPhotoAlternate className="ppt-drop__icon" size={26} />
+              <strong>Choose photo or drop here</strong>
+              <small>JPG, PNG or WebP</small>
+            </div>
+          )}
+        </div>
+
+        <div className="st-field">
+          <label className="st-field__label">Image fit</label>
+          <div className="ppt-seg">
+            <button
+              className={`ppt-seg__btn${(slide.fit || "cover") === "contain" ? " ppt-seg__btn--active" : ""}`}
+              onClick={() => upd({ fit: "contain" })}
+            >
+              Fit
+            </button>
+            <button
+              className={`ppt-seg__btn${(slide.fit || "cover") === "cover" ? " ppt-seg__btn--active" : ""}`}
+              onClick={() => upd({ fit: "cover" })}
+            >
+              Fill
+            </button>
+          </div>
+          <p className="ppt-fit-hint">
+            {(slide.fit || "cover") === "contain"
+              ? "Fit shows the entire photo without cropping."
+              : "Fill crops the photo to fill the frame."}
+          </p>
+        </div>
+
+        {slide.photo && (
+          <PhotoArranger slide={slide} slideIdx={slideIdx} onUpdate={setSlides} />
+        )}
+
+        <p className="ppt-editor__tip">
+          Photos stay on your device. Save a draft to continue later.
         </p>
-      </div>
-
-      {slide.photo && (
-        <PhotoArranger slide={slide} slideIdx={slideIdx} onUpdate={setSlides} />
-      )}
-
-      <p className="ppt-editor__tip">
-        Photos stay on your device. Save a draft to continue later.
-      </p>
+      </>}
     </div>
   );
 };
@@ -1305,6 +1369,10 @@ const PPTGenerator = () => {
   const [dropZoneDragging, setDropZoneDragging] = useState(false);
   const [dragOverIdx, setDragOverIdx] = useState(-1);
   const [openMenuIdx, setOpenMenuIdx] = useState(-1);
+  const importMenu = useRef(null);
+  const [presenting, setPresenting] = useState(false);
+  const [photoMode, setPhotoMode] = useState(false);
+  const titleRef = useRef(null);
   const [zoom, setZoom] = useState(100);
   const dragSrcIdx = useRef(-1);
 
@@ -1319,6 +1387,11 @@ const PPTGenerator = () => {
   const mergePptRef = useRef(null);
 
   const slide = slides[selectedIdx] ?? slides[0];
+  const coverIdx = slides.findIndex(s => s.type === "cover");
+  useEffect(() => {
+    if (slide.type !== "regular") setPhotoMode(false);
+    document.querySelector(".ppt-slide-row--active")?.scrollIntoView({ block: "nearest" });
+  }, [slide.id, slide.type]);
 
   const duplicateIndices = useMemo(() => {
     const seen = new Map();
@@ -1356,58 +1429,28 @@ const PPTGenerator = () => {
   useEffect(() => {
     if (!setNavSlot) return;
     setNavSlot(
-      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-        <button
-          className="st-btn st-btn--outline"
-          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
-          onClick={() => draftRef.current?.click()}
-        >
-          Open saved
+      <div className="ppt-files">
+        <button className="st-btn" disabled={busy} onClick={() => saveRef.current?.()} title="Save an editable draft on this device">
+          <MdOutlineSave /> Save draft
         </button>
-        <button
-          className="st-btn st-btn--outline"
-          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
-          onClick={() => saveRef.current?.()}
-        >
-          Save
+        <button className="st-btn" disabled={busy} onClick={() => pdfRef.current?.()} aria-label="Save PDF">
+          <MdOutlinePictureAsPdf /> PDF
         </button>
-        <button
-          className="st-btn st-btn--outline"
-          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
-          disabled={busy}
-          onClick={() => importRef.current?.click()}
-        >
-          Open PPT
-        </button>
-        <button
-          className="st-btn st-btn--outline"
-          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
-          disabled={busy}
-          onClick={() => pdfRef.current?.()}
-        >
-          {busy ? "…" : "Save PDF"}
-        </button>
-        <button
-          className="st-btn st-btn--gold"
-          style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
-          disabled={busy}
-          onClick={() => exportRef.current?.()}
-        >
-          {busy ? (
-            <span
-              style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
-            >
-              <span className="st-spinner" style={{ width: 13, height: 13 }} />
-              Preparing…
-            </span>
-          ) : (
-            "Download PPT"
-          )}
+        <button className="st-btn st-btn--gold" disabled={busy} onClick={() => exportRef.current?.()}>
+          <MdOutlineFileDownload /> {busy ? "Preparing…" : "Download PPT"}
         </button>
       </div>,
     );
     return () => setNavSlot(null);
   }, [busy, setNavSlot]);
+
+  useEffect(() => {
+    const dismiss = e => {
+      if (importMenu.current && !importMenu.current.contains(e.target)) importMenu.current.open = false;
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, []);
 
   // Close three-dot menu on outside click
   useEffect(() => {
@@ -1493,7 +1536,8 @@ const PPTGenerator = () => {
   const applyPhoto = async (file) => {
     if (!file) return;
     try {
-      updateSlide(selectedIdx, await readPhoto(file));
+      const photo = await readPhoto(file);
+      setSlides(prev => prev.map(item => item.id === slide.id ? { ...item, ...photo } : item));
       showToast("Photo added.");
     } catch (e) {
       showToast(e.message);
@@ -1718,7 +1762,6 @@ const PPTGenerator = () => {
   const validateBeforeExport = () => {
     const cover = slides.find((s) => s.type === "cover");
     if (!cover?.clientName?.trim()) {
-      const coverIdx = slides.findIndex((s) => s.type === "cover");
       if (coverIdx !== -1) setSelectedIdx(coverIdx);
       showToast("Please enter a client name before downloading.");
       return false;
@@ -2392,10 +2435,11 @@ const PPTGenerator = () => {
       {/* ── Left: slide list ── */}
       <aside className="ppt-panel">
         <div className="ppt-panel__head">
-          <span className="ppt-panel__title">Slides</span>
+          <span className="ppt-panel__title"><MdOutlineLayers /> Slides</span>
           <span className="ppt-panel__count">{slides.length}</span>
         </div>
 
+        <button className="st-btn ppt-create" onClick={addSlide}><MdAdd size={20} /> New slide</button>
         <div
           className="ppt-slide-list"
           onDragEnd={() => {
@@ -2430,7 +2474,7 @@ const PPTGenerator = () => {
                 handleDrop(i);
               }}
             >
-              <div className="ppt-slide-row__drag">⠿</div>
+              <div className="ppt-slide-row__drag" title="Drag to reorder">{i + 1}</div>
               <div className="ppt-slide-row__thumb">
                 <img src="/studio/slide-template.png" alt="" />
                 {s.photo && (
@@ -2456,7 +2500,7 @@ const PPTGenerator = () => {
                   <span className="ppt-thumb__badge">TY</span>
                 )}
               </div>
-              <div className="ppt-slide-row__info">
+              <button className="ppt-slide-row__info" aria-current={selectedIdx === i ? "step" : undefined}>
                 <strong>
                   {s.type === "regular"
                     ? s.address
@@ -2464,17 +2508,19 @@ const PPTGenerator = () => {
                       : `Slide ${i + 1}`
                     : s.name}
                 </strong>
-                <span>#{String(i + 1).padStart(2, "0")}</span>
-              </div>
+                <span>{s.type === "regular" ? (s.isKiosk ? "Kiosk" : "Hoarding")
+                  : s.type === "cover" ? s.clientName || "Client" : s.type === "tnc" ? "Terms" : "Contact"}</span>
+              </button>
               <div className="ppt-slide-row__menu-wrap">
                 <button
                   className="ppt-slide-row__menu"
+                  aria-label={`Slide ${i + 1} options`} aria-expanded={openMenuIdx === i}
                   onClick={(e) => {
                     e.stopPropagation();
                     setOpenMenuIdx(openMenuIdx === i ? -1 : i);
                   }}
                 >
-                  ⋮
+                  <MdMoreVert size={18} />
                 </button>
                 {openMenuIdx === i && (
                   <div className="ppt-slide-dropdown">
@@ -2517,118 +2563,70 @@ const PPTGenerator = () => {
         )}
 
         <div className="ppt-panel__btns">
-          <button
-            className="ppt-panel-btn ppt-panel-btn--primary"
-            onClick={addSlide}
-          >
-            New slide
+          <button className="st-btn" onClick={() => bulkRef.current?.click()}>
+            <MdOutlineAddPhotoAlternate /> Add photos
           </button>
-          <button
-            className="ppt-panel-btn ppt-panel-btn--outline"
-            onClick={() => bulkRef.current?.click()}
-          >
-            Add photos
-          </button>
-          <div className="ppt-panel-btn-row">
-            <button
-              className="ppt-panel-btn ppt-panel-btn--outline"
-              onClick={() => excelRef.current?.click()}
-            >
-              Add from Excel
-            </button>
-            <button
-              className="ppt-panel-btn ppt-panel-btn--outline ppt-panel-btn--sample"
-              onClick={downloadSampleExcel}
-              disabled={loading || !!error}
-              title="Download a sample Excel file"
-            >
-              Template
-            </button>
-          </div>
-          <button
-            className="ppt-panel-btn ppt-panel-btn--outline"
-            disabled={busy}
-            onClick={() => mergePptRef.current?.click()}
-            title="Select 2 or more PPT files to combine their slides"
-          >
-            Merge PPTs
-          </button>
+          <details ref={importMenu} className="ppt-import" onKeyDown={e => { if (e.key === "Escape") e.currentTarget.open = false; }}
+            onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
+            <summary className="st-btn"><MdOutlineFolderOpen /> Open or import</summary>
+            <div onClick={e => { e.currentTarget.parentElement.open = false; }}>
+              <button disabled={busy} onClick={() => draftRef.current?.click()}><MdOutlineFolderOpen /> Open saved draft</button>
+              <button disabled={busy} onClick={() => importRef.current?.click()}><MdOutlineSlideshow /> Open PPT</button>
+              <button disabled={busy} onClick={() => mergePptRef.current?.click()}><MdOutlineLayers /> Merge PPTs</button>
+              <button disabled={busy} onClick={() => excelRef.current?.click()}><MdOutlineGridOn /> Add from Excel</button>
+              <button disabled={loading || !!error} onClick={downloadSampleExcel}><MdOutlineFileDownload /> Excel template</button>
+            </div>
+          </details>
         </div>
       </aside>
 
-      {/* ── Centre: stage ── */}
       <main className="ppt-stage">
         <div className="ppt-toolbar">
           <div className="ppt-toolbar__title-wrap">
-            <input
-              className="ppt-toolbar__title"
-              value={proposal}
-              onChange={(e) => setProposal(e.target.value)}
-              placeholder="Proposal title"
-            />
-            <button className="ppt-toolbar__pencil" title="Edit title">
-              ✎
+            <input className="ppt-toolbar__title" ref={titleRef} aria-label="Proposal title"
+              value={proposal} onChange={e => setProposal(e.target.value)} placeholder="Proposal title" />
+            <button className="ppt-toolbar__pencil" title="Edit title" onClick={() => titleRef.current?.select()}>
+              <MdOutlineEdit size={17} />
             </button>
           </div>
-          <div className="ppt-toolbar__divider" />
-          <div className="ppt-toolbar__slidenav">
-            <button
-              disabled={selectedIdx === 0}
-              onClick={() => setSelectedIdx((i) => Math.max(0, i - 1))}
-            >
-              ‹
-            </button>
-            <span>
-              Slide {selectedIdx + 1} of {slides.length}
-            </span>
-            <button
-              disabled={selectedIdx === slides.length - 1}
-              onClick={() =>
-                setSelectedIdx((i) => Math.min(slides.length - 1, i + 1))
-              }
-            >
-              ›
-            </button>
-          </div>
-          <div className="ppt-toolbar__divider" />
-          <div className="ppt-toolbar__zoom">
-            <button
-              disabled={zoom <= 50}
-              onClick={() => setZoom((z) => Math.max(50, z - 25))}
-            >
-              −
-            </button>
-            <span>{zoom}%</span>
-            <button
-              disabled={zoom >= 150}
-              onClick={() => setZoom((z) => Math.min(150, z + 25))}
-            >
-              +
-            </button>
-          </div>
+          <button className="st-btn ppt-present" onClick={() => setPresenting(true)}>
+            <MdOutlineSlideshow size={18} /> Preview
+          </button>
+          {coverIdx >= 0 && <label className="ppt-client">
+            <MdOutlineBusiness size={18} /> Prepared for
+            <input value={slides[coverIdx].clientName || ""} placeholder="Enter client name"
+              onChange={e => updateSlide(coverIdx, { clientName: e.target.value })} />
+          </label>}
         </div>
-
         <div className="ppt-preview-wrapper">
-          <div
-            className="ppt-preview-scaler"
-            style={{ transform: `scale(${zoom / 100})` }}
-          >
-            <SlidePreview slide={slide} proposal={proposal} />
+          <div className="ppt-preview-scaler" style={{ "--ppt-zoom": zoom / 100 }}>
+            <SlidePreview slide={slide} proposal={proposal} choose={() => photoRef.current?.click()} applyPhoto={applyPhoto} />
           </div>
         </div>
-
         <div className="ppt-stage__foot">
-          <span>Live preview · Minaal branded template</span>
-          <span>16:9 widescreen</span>
+          <SlideNavigation index={selectedIdx} count={slides.length} select={setSelectedIdx} />
+          <div className="ppt-toolbar__zoom">
+            <button disabled={zoom <= 50} aria-label="Zoom out" onClick={() => setZoom(z => z - 25)}><MdRemove /></button>
+            <button className="ppt-reset-zoom" aria-label="Reset zoom" onClick={() => setZoom(100)}>{zoom}%</button>
+            <button disabled={zoom >= 150} aria-label="Zoom in" onClick={() => setZoom(z => z + 25)}><MdAdd /></button>
+          </div>
         </div>
       </main>
 
-      {/* ── Right: editor ── */}
+      {presenting && <Presentation slides={slides} proposal={proposal} start={selectedIdx} close={() => setPresenting(false)} />}
       <aside className="ppt-editor">
         <div className="ppt-editor__header">
-          <h2 className="ppt-editor__title">Slide details</h2>
+          <h2 className="ppt-editor__title">{slide.type === "regular" ? "Edit slide" : slide.name}</h2>
+          {slide.type === "regular" && (
+            <div className="ppt-pills">
+              <button aria-pressed={!photoMode} onClick={() => setPhotoMode(false)}><MdOutlineTune /> Details</button>
+              <button aria-pressed={photoMode} onClick={() => setPhotoMode(true)}><MdOutlineImage /> Photo</button>
+            </div>
+          )}
         </div>
         <ContentTab
+          key={slide.id}
+          photoMode={photoMode}
           slide={slide}
           slideIdx={selectedIdx}
           updateSlide={updateSlide}
