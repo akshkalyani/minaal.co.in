@@ -64,10 +64,19 @@ function parseBooking(booking) {
   if (endDate < startDate || endDate === "9999-12-31") {
     throw new InventoryInputError("Choose an end date on or after the booking start and before 31 December 9999.");
   }
-  return { clientName, startDate, endDate, bookedPrice: rupees(booking.bookedPrice, "booked price") };
+  const details = { clientName, startDate, endDate, bookedPrice: rupees(booking.bookedPrice, "booked price") };
+  if (booking.campaignId || booking.campaignName) {
+    const { campaignId, campaignName } = booking;
+    if (typeof campaignId !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(campaignId) ||
+        typeof campaignName !== "string" || !campaignName.trim() || campaignName.trim().length > 160) {
+      throw new InventoryInputError("Include a valid campaign ID and a campaign name of up to 160 characters.");
+    }
+    return { ...details, campaignId, campaignName: campaignName.trim() };
+  }
+  return details;
 }
 
-function availabilityDetails(row, importing) {
+export function availabilityDetails(row, importing) {
   if (row.availability != null && typeof row.availability !== "string") {
     throw new InventoryInputError("Choose a valid availability status.");
   }

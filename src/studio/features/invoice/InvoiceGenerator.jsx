@@ -5,8 +5,8 @@ import React, {
   useRef,
   useMemo,
 } from "react";
-import { useNavigate } from "react-router-dom";
-import { getSession } from "../../auth/auth";
+import { Link, Navigate, useLocation, useOutletContext } from "react-router-dom";
+import { bookingInvoice } from "./bookingInvoice";
 import { useNavActions } from "../../context/NavActionsContext";
 import {
   generateInvoicePdf,
@@ -438,19 +438,19 @@ const INVOICE_LAYOUT_CSS = `
 .inv-page--wide-preview .inv-include-box {
   position:relative;display:grid;place-items:center;flex:0 0 30px;
   width:30px;height:30px;min-width:30px;border-radius:6px;
-  border:1px solid #dfbb55;background:#fff1be;color:#312400;
+  border:1px solid var(--st-border);background:var(--st-raised);color:var(--st-text);
   font-size:18px;font-weight:750;cursor:pointer;box-sizing:border-box;
 }
-.inv-page--wide-preview .inv-include-box--checked {background:#f6c632;border-color:#dcae24;}
+.inv-page--wide-preview .inv-include-box--checked {background:var(--st-accent);color:white;border-color:var(--st-accent);}
 .inv-page--wide-preview .inv-include-box input {position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;}
-.inv-page--wide-preview .inv-include-box:focus-within {outline:2px solid #9b6b00;outline-offset:2px;}
+.inv-page--wide-preview .inv-include-box:focus-within {outline:2px solid var(--st-hover);outline-offset:2px;}
 .inv-page--wide-preview .inv-include-box span {pointer-events:none;line-height:1;}
 .inv-page--wide-preview .inv-site-autocomplete {flex:1;min-width:0;width:100%;position:relative;}
 .inv-page--wide-preview .inv-site-autocomplete > input {width:100%;box-sizing:border-box;}
 .inv-page--wide-preview .inv-site-options {list-style:none;padding:3px;margin:4px 0 0;border:1px solid #e0d7bd;border-radius:6px;background:#fff;max-height:190px;overflow-y:auto;color:#242424;box-shadow:0 5px 12px #0000000c;}
 .inv-page--wide-preview .inv-site-option {display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;border:0;border-radius:4px;background:transparent;color:#242424;cursor:pointer;padding:8px;font:inherit;}
 .inv-page--wide-preview .inv-site-option:hover,
-.inv-page--wide-preview .inv-site-option[aria-selected="true"] {background:#fff3ce;}
+.inv-page--wide-preview .inv-site-option[aria-selected="true"] {background:var(--st-accent-bg);}
 .inv-page--wide-preview .inv-site-option-text {font-size:11.5px;font-weight:600;overflow-wrap:anywhere;}
 .inv-page--wide-preview .inv-site-option-detail {font-size:10.5px;color:#6a6457;overflow-wrap:anywhere;}
 .inv-page--wide-preview .inv-line-name:has(.inv-site-autocomplete) {align-items:flex-start;}
@@ -900,16 +900,29 @@ const ProdLine = React.memo(({ r, idx, onUpdate, onRemove, sharedSac }) => {
 });
 
 const InvoiceGenerator = () => {
-  const navigate = useNavigate();
-  const session = getSession();
+  const session = useOutletContext();
+  const location = useLocation();
+  const { sites, loading, error, refresh } = useInventory();
+  const selection = location.state?.invoiceBooking;
+  if (session?.role !== "ceo") return <Navigate to={studioPath("inventory")} replace />;
+  if (selection && loading) return <div className="iv-empty" role="status">Loading bookings…</div>;
+  const booking = selection && bookingInvoice(sites, selection);
+  if (selection && !booking) {
+    return (
+      <div className="iv-empty">
+        <p role="alert">{error || "The booking changed or is incomplete. Review it before creating an invoice."}</p>
+        {error && <button className="st-btn" onClick={refresh}>Try again</button>}
+        <Link to={studioPath("dashboard")}>Return to dashboard</Link>
+      </div>
+    );
+  }
+  return <InvoiceEditor key={selection ? location.key : "manual"} session={session} booking={booking} />;
+};
+
+const InvoiceEditor = ({ session, booking }) => {
   const setNavSlot = useNavActions();
   const { sites, error: inventoryError } = useInventory();
   const siteIndex = useMemo(() => buildSiteIndex(sites), [sites]);
-
-  // CEO guard
-  useEffect(() => {
-    if (session?.role !== "ceo") navigate(studioPath("ppt"), { replace: true });
-  }, [session, navigate]);
 
   useEffect(() => {
     const main = document.querySelector(".st-main");
@@ -964,7 +977,7 @@ const InvoiceGenerator = () => {
     return d.toISOString().slice(0, 10);
   });
   const [poNumber, setPoNumber] = useState("");
-  const [clientName, setClientName] = useState("");
+  const [clientName, setClientName] = useState(booking?.clientName || "");
   const [clientAddress, setClientAddress] = useState("");
   const [clientGST, setClientGST] = useState("");
   const [manualInvoiceNo, setManualInvoiceNo] = useState(null);
@@ -1046,15 +1059,20 @@ const InvoiceGenerator = () => {
   };
 
   // Optional sections: values remain available when a section is unchecked.
-  const [includeCampaign, setIncludeCampaign] = useState(false);
+  const [includeCampaign, setIncludeCampaign] = useState(Boolean(booking));
   const [includeMedia, setIncludeMedia] = useState(true);
   const [includeProduction, setIncludeProduction] = useState(false);
   const [includeBank, setIncludeBank] = useState(true);
   const [includeTerms, setIncludeTerms] = useState(true);
-  const [campaignFrom, setCampaignFrom] = useState("");
-  const [campaignTo, setCampaignTo] = useState("");
-  const [campaignRef, setCampaignRef] = useState("");
-  const [mediaItems, setMediaItems] = useState(() => [newMediaItem()]);
+  const [campaignFrom, setCampaignFrom] = useState(booking?.from || "");
+  const [campaignTo, setCampaignTo] = useState(booking?.to || "");
+  const [campaignRef, setCampaignRef] = useState(booking?.campaignName || "");
+  const [mediaItems, setMediaItems] = useState(() => booking
+    ? booking.items.map(({ site, period, ...charges }) => ({
+        ...newMediaItem(), ...charges, name: siteAddress(site),
+        detail: [siteDetail(site), period].filter(Boolean).join(" | "),
+      }))
+    : [newMediaItem()]);
   const [productionItems, setProductionItems] = useState([]);
   const [sharedSac, setSharedSac] = useState(DEFAULT_SAC);
   const [gstMode, setGstMode] = useState("intra");
@@ -1458,6 +1476,12 @@ const InvoiceGenerator = () => {
       {/* ── Left: scrollable form ── */}
       <div className="inv-editor-col">
         <div className="inv-editor">
+          {booking && (
+            <div className="inv-booking-note">
+              <strong>Draft from {booking.items.length} {booking.items.length === 1 ? "booking" : "bookings"} for {booking.clientName}</strong>
+              Review the sites, billing dates and GST before generating. Changes here only affect this invoice.
+            </div>
+          )}
           {/* Client & Invoice Details */}
           <InvoiceSection
             title="Client & invoice details"
@@ -1575,7 +1599,7 @@ const InvoiceGenerator = () => {
                     <div
                       style={{
                         border: "1px solid #eadfc6",
-                        background: "#fffcf6",
+                        background: "var(--st-raised)",
                         borderRadius: 6,
                         padding: 10,
                         marginTop: 5,
@@ -1669,7 +1693,7 @@ const InvoiceGenerator = () => {
                 <div className="inv-field inv-span">
                   <label className="inv-label">
                     Client / company name{" "}
-                    <span style={{ color: "#b77d00" }}>*</span>
+                    <span style={{ color: "var(--st-accent)" }}>*</span>
                   </label>
                   <input
                     className="st-field__input"
@@ -1718,7 +1742,7 @@ const InvoiceGenerator = () => {
                 </div>
                 <div className="inv-field">
                   <label className="inv-label">
-                    Invoice number <span style={{ color: "#b77d00" }}>*</span>
+                    Invoice number <span style={{ color: "var(--st-accent)" }}>*</span>
                   </label>
                   <input
                     className="st-field__input"
@@ -1787,7 +1811,7 @@ const InvoiceGenerator = () => {
                 </div>
                 <div className="inv-field">
                   <label className="inv-label">
-                    Invoice date <span style={{ color: "#b77d00" }}>*</span>
+                    Invoice date <span style={{ color: "var(--st-accent)" }}>*</span>
                   </label>
                   <input
                     className="st-field__input"
@@ -1827,6 +1851,7 @@ const InvoiceGenerator = () => {
           <InvoiceSection
             title="Campaign details"
             icon="▦"
+            defaultOpen={Boolean(booking)}
             included={includeCampaign}
             onIncludedChange={setIncludeCampaign}
           >

@@ -7,7 +7,7 @@ import React, {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
-  MdAdd,
+  MdAdd, MdExpandLess, MdExpandMore, MdOutlineCampaign, MdOutlineDvr, MdViewWeek, MdMoreHoriz,
   MdClose,
   MdDownload,
   MdOutlineDelete,
@@ -21,6 +21,8 @@ import {
 import { useNavActions } from "../../context/NavActionsContext";
 import { useInventory } from "../../context/InventoryContext";
 import { SITE_LIST } from "../../../shared/data/siteList";
+import CampaignWizard from "../dashboard/CampaignWizard";
+import { campaignsFor } from "../dashboard/campaigns";
 import InventoryDialog from "./InventoryDialog";
 import { downloadInventorySheet } from "./inventorySheet";
 import {
@@ -34,93 +36,95 @@ const filters = {
   Backlit: (site) => site.backlit,
 };
 
-function SiteTable({ sites, onAction }) {
+function SiteRow({ site, onAction }) {
   const { today } = useInventory();
+  const [open, setOpen] = useState(false);
+  const { booking, address, isKiosk } = site;
+  const status = siteStatus(site, today);
+  const free = !booking && (!site.availability || site.availability === "available");
+  const title = booking?.campaignName || booking?.clientName;
+  const size = isKiosk ? `${site.poles} poles · ${site.displays} displays` : `${site.widthFt} × ${site.heightFt} ft`;
+  const Icon = isKiosk ? MdViewWeek : MdOutlineDvr;
+  const badge = status === "review" ? "Review now" : booking?.startDate > today ? "Scheduled"
+    : statuses[site.availability] || "Not set";
+  const expand = () => setOpen(value => !value);
+  const edit = () => onAction({ mode: "edit", site });
+  return (
+    <>
+      <tr className="iv-site">
+        <td>
+          <button type="button" className="iv-identity" onClick={expand} aria-expanded={open}>
+            <span className={isKiosk ? "iv-symbol iv-kiosk" : "iv-symbol"}><Icon size={23} /></span>
+            <span>
+              <strong>{address}</strong>
+              <span className="iv-label">
+                {isKiosk ? "Kiosk" : "Hoarding"} · {size}
+                {site.backlit && <span className="iv-light"> <MdWbSunny /> Backlit</span>}
+              </span>
+            </span>
+          </button>
+        </td>
+        <td>
+          <span className={`iv-status iv-status--${status}`}>{badge}</span>
+          {site.nextAvailable && <div className="iv-label">{status === "review" ? "Due" : "Free"} {formatDate(site.nextAvailable)}</div>}
+        </td>
+        <td className="iv-cost">
+          {site.price == null ? <span className="iv-muted">Not set</span> : <strong>{money(monthlyPaise(site))}</strong>}
+          {site.price != null && isKiosk && site.priceUnit && site.priceUnit !== "site" && (
+            <div className="iv-label">{money(site.price * 100)} / {site.priceUnit}</div>
+          )}
+        </td>
+        <td className="iv-campaign">
+          {booking || free ? (
+            <button type="button" className="iv-book" onClick={() => onAction({ mode: "campaign", site })}
+              aria-label={booking ? `Edit campaign ${title} for ${address}` : `Book ${address}`}>
+              {booking ? <MdOutlineCampaign size={19} /> : <MdAdd size={17} />}
+              <span>{title || "Book site"}</span>
+            </button>
+          ) : site.availability === "booked" ? <button className="iv-link" onClick={edit}>Add details</button> : "—"}
+        </td>
+        <td className="iv-actions">
+          <button className="iv-icon" type="button" aria-label={`Edit site ${address}`} title="Edit site" onClick={edit}>
+            <MdOutlineEdit size={19} />
+          </button>
+          <button className="iv-icon" type="button" aria-label={`Details for ${address}`} title="Site details"
+            aria-expanded={open} onClick={expand}>
+            {open ? <MdExpandLess size={23} /> : <MdExpandMore size={23} />}
+          </button>
+        </td>
+      </tr>
+      {open && <tr className="iv-details">
+        <td colSpan={5}>
+          <div className="iv-more">
+            {site.label && site.label !== address && <div><small>Site name</small>{site.label}</div>}
+            {booking && <>
+              <div><small>Client</small>{booking.clientName}</div>
+              <div><small>Booking period</small>{formatDate(booking.startDate)} – {formatDate(booking.endDate)}</div>
+              <div><small>Booked total</small>{money(Math.round(booking.bookedPrice * 100))}</div>
+            </>}
+            <div><small>Updated by</small>{site.updatedBy || "Not recorded"}
+              {site.updatedAt && <small>{updatedTime(site.updatedAt)}</small>}
+            </div>
+            <button className="iv-link iv-del" type="button" onClick={() => onAction({ mode: "remove", site })}>
+              <MdOutlineDelete size={18} /> Remove site
+            </button>
+          </div>
+        </td>
+      </tr>}
+    </>
+  );
+}
+
+function SiteTable({ sites, onAction }) {
   return (
     <table className="iv-table" aria-label="Site inventory">
       <thead>
         <tr>
-          <th>Site address</th>
-          <th>Site details</th>
-          <th>Monthly price</th>
-          <th>Availability</th>
-          <th>Next available</th>
-          <th>Updated by</th>
-          <th className="iv-actions">Actions</th>
+          <th>Site</th><th>Availability</th><th>Monthly price</th><th>Campaign</th><th className="iv-actions">Actions</th>
         </tr>
       </thead>
       <tbody>
-        {sites.map((site) => (
-          <tr key={site._id}>
-            <td>
-              <div className="iv-addr">{site.address}</div>
-              {site.label && site.label !== site.address && (
-                <div className="iv-label">{site.label}</div>
-              )}
-              {site.booking && (
-                <div className="iv-client">
-                  <strong>{site.booking.clientName}</strong> · {money(site.booking.bookedPrice * 100)} total
-                  <div className="iv-label">{formatDate(site.booking.startDate)} – {formatDate(site.booking.endDate)}</div>
-                </div>
-              )}
-            </td>
-            <td data-label="Site details">
-              <span className="iv-lit">
-                <span className={`iv-tag${site.isKiosk ? " iv-tag--kiosk" : ""}`}>
-                  {site.isKiosk ? "Kiosk" : "Hoarding"}
-                </span>
-                {site.backlit && <><MdWbSunny size={15} /> Backlit</>}
-              </span>
-              <div className="iv-label iv-size">
-                {site.isKiosk
-                  ? `${site.poles} poles · ${site.displays} displays`
-                  : `${site.widthFt} × ${site.heightFt} ft`}
-              </div>
-            </td>
-            <td data-label="Monthly price">
-              {site.price == null ? <span className="iv-muted">Not set</span> : (
-                <strong>{money(monthlyPaise(site))}</strong>
-              )}
-              {site.price != null && site.isKiosk && site.priceUnit && site.priceUnit !== "site" && (
-                <div className="iv-label">{money(site.price * 100)} / {site.priceUnit}</div>
-              )}
-            </td>
-            <td data-label="Availability">
-              <span className={`iv-status iv-status--${siteStatus(site, today)}`}>
-                {statuses[site.availability] || "Not set"}
-              </span>
-              {siteStatus(site, today) === "review" && <div className="iv-review">Review now</div>}
-              {site.booking?.startDate > today && <div className="iv-label">Scheduled</div>}
-              {site.availability === "booked" && !site.booking && <div className="iv-review">Add details</div>}
-            </td>
-            <td data-label="Next available">
-              {site.availability === "available" ? "Now" : site.nextAvailable ? formatDate(site.nextAvailable) : "—"}
-            </td>
-            <td data-label="Updated by">
-              {site.updatedBy || <span className="iv-muted">Not recorded</span>}
-              <div className="iv-label">{updatedTime(site.updatedAt)}</div>
-            </td>
-            <td className="iv-actions">
-              <button
-                className="iv-link"
-                type="button"
-                aria-label={`Edit ${site.address}`}
-                onClick={() => onAction({ mode: "edit", site })}
-              >
-                <MdOutlineEdit size={16} /> Edit
-              </button>
-              <button
-                className="iv-icon iv-del"
-                type="button"
-                title="Remove site"
-                aria-label={`Remove ${site.address}`}
-                onClick={() => onAction({ mode: "remove", site })}
-              >
-                <MdOutlineDelete size={19} />
-              </button>
-            </td>
-          </tr>
-        ))}
+        {sites.map(site => <SiteRow key={site._id} site={site} onAction={onAction} />)}
       </tbody>
     </table>
   );
@@ -177,6 +181,14 @@ export default function InventoryManager() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All sites");
   const [notice, setNotice] = useState("");
+  const tools = useRef(null);
+  useEffect(() => {
+    const closeMenu = event => {
+      if (tools.current && !tools.current.contains(event.target)) tools.current.open = false;
+    };
+    document.addEventListener("pointerdown", closeMenu);
+    return () => document.removeEventListener("pointerdown", closeMenu);
+  }, []);
   const addRef = useRef(null);
   addRef.current = () => setDialog({ mode: "add" });
   const unavailable = loading || !!error;
@@ -213,12 +225,14 @@ export default function InventoryManager() {
     setDialog(null);
   };
 
+  const current = dialog?.mode === "campaign" && dialog.site?.booking
+    ? campaignsFor(sites).find(group => group.members.includes(dialog.site)) : null;
   const matching = useMemo(() => filterByStatus(sites, status, today), [sites, status, today]);
   const filtered = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/);
     return matching.filter((site) => {
       if (!filters[filter](site)) return false;
-      const text = `${site.address} ${site.label || ""} ${site.booking?.clientName || ""}`.toLowerCase();
+      const text = `${site.address} ${site.label || ""} ${site.booking?.clientName || ""} ${site.booking?.campaignName || ""}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
   }, [matching, filter, query]);
@@ -229,32 +243,32 @@ export default function InventoryManager() {
         <div>
           <h1 className="st-page__title">Site inventory</h1>
           <p className="st-page__sub">
-            Shared by your team for proposals and invoices.
+            {loading ? "Loading…" : `${sites.length} sites · ${filterByStatus(sites, "available", today).length} available · ${filterByStatus(sites, "booked", today).length} booked`}
           </p>
         </div>
         <div className="iv-tools">
-          {sites.length > 0 && (
-            <button
-              className="st-btn"
-              type="button"
-              disabled={unavailable}
-              onClick={() =>
-                downloadInventorySheet(sites).catch(() =>
-                  setNotice("Couldn’t export the list. Please try again."),
-                )
-              }
-            >
-              <MdDownload size={18} /> Export all
-            </button>
-          )}
-          <button
-            className="st-btn"
-            type="button"
-            disabled={unavailable}
-            onClick={() => setDialog({ mode: "import" })}
-          >
-            <MdOutlineFileUpload size={18} /> Import Excel
+          <button type="button" className="st-btn st-btn--gold" disabled={unavailable || !sites.length}
+            onClick={() => setDialog({ mode: "campaign" })}>
+            <MdOutlineCampaign size={20} /> New campaign
           </button>
+          <details className="iv-options" ref={tools}
+            onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+            onKeyDown={e => { if (e.key === "Escape") tools.current.open = false; }}>
+            <summary className="st-btn" aria-label="Inventory tools"><MdMoreHoriz size={20} /></summary>
+            <div onClick={() => { tools.current.open = false; }}>
+              <button className="iv-link" type="button" disabled={unavailable}
+                onClick={() => setDialog({ mode: "import" })}>
+                <MdOutlineFileUpload size={18} /> Import Excel
+              </button>
+              <button className="iv-link" type="button" disabled={unavailable || !sites.length}
+                onClick={() => downloadInventorySheet(sites).catch(() => setNotice("Couldn’t export the list. Please try again."))}>
+                <MdDownload size={18} /> Export all
+              </button>
+              <button className="iv-link" type="button" disabled={loading} onClick={refresh}>
+                <MdRefresh size={18} /> Refresh sites
+              </button>
+            </div>
+          </details>
         </div>
       </div>
       <section
@@ -291,21 +305,12 @@ export default function InventoryManager() {
                 <input
                   className="st-field__input"
                   type="search"
-                  aria-label="Search by address, site or client"
-                  placeholder="Search site or client"
+                  aria-label="Search by site, client or campaign"
+                  placeholder="Site, client or campaign"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />
               </label>
-              <button
-                className="iv-icon"
-                type="button"
-                onClick={refresh}
-                aria-label="Refresh sites"
-                title="Refresh sites"
-              >
-                <MdRefresh size={21} />
-              </button>
             </div>
           </div>
         )}
@@ -346,7 +351,10 @@ export default function InventoryManager() {
           </button>
         </div>
       )}
-      {dialog && (
+      {dialog?.mode === "campaign" ? (
+        <CampaignWizard campaign={current} initialSite={current ? null : dialog.site}
+          close={() => setDialog(null)} saved={onSaved} />
+      ) : dialog && (
         <InventoryDialog
           dialog={dialog}
           onClose={() => setDialog(null)}

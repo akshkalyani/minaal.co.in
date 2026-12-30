@@ -109,3 +109,15 @@ test("dashboard requests require a CEO session while management retains inventor
     else process.env.JWT_SECRET = original;
   }
 });
+
+test("editing a booked site retains campaign membership and derives its next available day", () => {
+  const booking = {
+    campaignId: "a0000000-0000-4000-8000-000000000000", campaignName: "Spring",
+    clientName: "Example", startDate: "2099-03-01", endDate: "2099-03-31", bookedPrice: 500,
+  };
+  const row = { ...site, availability: "booked", booking };
+  assert.deepEqual(parseSite(row, user).booking, booking);
+  assert.equal(parseSite(row, user).nextAvailable, "2099-04-01");
+  assert.throws(() => parseSite({ ...row, booking: { ...booking, campaignId: "" } }, user), InventoryInputError);
+  assert.equal(parseSite({ ...row, availability: "available" }, user).booking, null);
+});

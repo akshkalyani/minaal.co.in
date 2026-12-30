@@ -76,6 +76,11 @@ export function InventoryProvider({ children, dashboard }) {
     setSites((prev) => prev.filter((s) => s._id !== _id));
   }, []);
 
+  const saveCampaign = useCallback(async (campaign) => {
+    await request("campaign", campaign.original ? "PUT" : "POST", campaign);
+    await refresh();
+  }, [refresh]);
+
   const importSites = useCallback(async (hoardings) => {
     const result = await request("upload", "POST", { hoardings });
     await refresh();
@@ -83,7 +88,7 @@ export function InventoryProvider({ children, dashboard }) {
   }, [refresh]);
 
   return (
-    <InventoryContext.Provider value={{ sites, today, loading, error, refresh, saveSite, removeSite, importSites }}>
+    <InventoryContext.Provider value={{ sites, today, loading, error, refresh, saveCampaign, saveSite, removeSite, importSites }}>
       {children}
     </InventoryContext.Provider>
   );
