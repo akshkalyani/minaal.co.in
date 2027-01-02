@@ -5438,3 +5438,112 @@
     margin: 0;
   }
 }
+
+.ppt-preview__photo,
+.ppt-arranger__box {
+  container-type: inline-size;
+}
+.ppt-arranger__box {
+  aspect-ratio: 1030.4 / 661.5;
+  background: #f0f0f0;
+  border: none;
+}
+.ppt-highlight {
+  position: absolute;
+  pointer-events: none;
+}
+.ppt-highlight button {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+}
+.ppt-highlight__move {
+  inset: 0;
+  cursor: move;
+}
+.ppt-highlight__handle {
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+  cursor: nwse-resize;
+}
+.ppt-highlight__handle::after {
+  content: "";
+  display: block;
+  margin: auto;
+  width: 11px;
+  height: 11px;
+  background: white;
+  border: 2px solid var(--st-navy);
+  border-radius: 50%;
+}
+.ppt-highlight__handle[data-corner^="n"] { top: 0; }
+.ppt-highlight__handle[data-corner^="s"] { top: 100%; }
+.ppt-highlight__handle[data-corner$="w"] { left: 0; }
+.ppt-highlight__handle[data-corner$="e"] { left: 100%; }
+.ppt-highlight__handle:is([data-corner="ne"], [data-corner="sw"]) { cursor: nesw-resize; }
+.ppt-highlight-toggle::before {
+  content: "";
+  width: 17px;
+  height: 13px;
+  border: 3px solid #ffff00;
+  box-shadow: 0 0 0 1px var(--st-border);
+}
+.ppt-highlight-tools {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.ppt-highlight-tools select {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 .65rem;
+  border: 1px solid var(--st-border);
+  border-radius: 14px;
+  background: white;
+  color: var(--st-navy);
+  font: inherit;
+  font-size: .85rem;
+}
+.ppt-highlight-style {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .75rem;
+  color: var(--st-navy);
+  font-size: .78rem;
+  font-weight: 600;
+}
+.ppt-highlight-style label {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+}
+.ppt-highlight-style span {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.ppt-highlight-style input {
+  margin: 0;
+  height: 36px;
+  min-width: 0;
+  width: 100%;
+  accent-color: var(--st-navy);
+  cursor: pointer;
+}
+.ppt-highlight-style input[type="color"] {
+  box-sizing: border-box;
+  width: 44px;
+  padding: 4px;
+  background: white;
+  border: 1px solid var(--st-border);
+  border-radius: 12px;
+}
+.ppt-highlight-style input::-webkit-color-swatch-wrapper { padding: 0; }
+.ppt-highlight-style input::-webkit-color-swatch { border-radius: 8px; border: 1px solid var(--st-border); }
+.ppt-highlight-style button { min-height: 36px; }

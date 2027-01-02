@@ -12,7 +12,9 @@ import {
   MdOutlineAddPhotoAlternate, MdOutlineGridOn, MdOutlineEdit, MdMoreVert,
   MdOutlineWbSunny, MdOutlineDelete, MdOutlineSwapHoriz, MdOutlineBusiness, MdOutlineViewWeek, MdOutlineDvr, MdOutlineLayers,
 } from "react-icons/md";
-import { importSlidePhoto, photoLayers } from "./slidePhoto";
+import PhotoHighlights, { HighlightStyle, initialHighlight, yellow } from "./PhotoHighlight";
+import { slideTextShapes } from "./slideText";
+import { importSlidePhoto, photoLayers, themeColors } from "./slidePhoto";
 import { useNavActions } from "../../context/NavActionsContext";
 import { useInventory } from "../../context/InventoryContext";
 
@@ -53,6 +55,7 @@ function newRegularSlide() {
     rate: "",
     specialRate: "",
     photo: "",
+    highlights: [],
     photoX: 50,
     photoY: 50,
     photoScale: 1,
@@ -135,7 +138,7 @@ function parseHoardingShapes(texts) {
   const BACKLIT_ON =
     /\b(?:backlit|back[\s-]?li(?:t|ght(?:ing)?)|backlight|illuminat(?:ed|ion)?|led(?:[\s-]back[\s-]?light)?|led\s*board?|neon|flood[\s-]?lit|glow|night(?:[\s-](?:shoot|view|vis(?:ibility)?))?)\b/i;
   const BACKLIT_OFF =
-    /\b(?:non[\s-]?(?:lit|light|backlit|back[\s-]?light|illuminat(?:ed)?)|without[\s-]?(?:back[\s-]?)?light|no[\s-]?(?:back[\s-]?)?light|no[\s-]?illumination|non[\s-]?illuminat(?:ed|ion)?)\b/i;
+    /\b(?:front[\s-]?lit|frontlit|non[\s-]?(?:lit|light|backlit|back[\s-]?light|illuminat(?:ed)?)|without[\s-]?(?:back[\s-]?)?light|no[\s-]?(?:back[\s-]?)?light|no[\s-]?illumination|non[\s-]?illuminat(?:ed|ion)?)\b/i;
 
   // Rate number only — comma-grouped or 4+ digits; K-notation handled separately
   const RATE_N =
@@ -200,6 +203,38 @@ function parseHoardingShapes(texts) {
     // ── Consume labeled patterns, leaving address text behind ──────
     let work = orig;
 
+    // Strip bracket illumination tags so they don't leak into the address
+    work = work.replace(
+      /\[\s*(?:back[\s-]?lit|backlit|backlight|illuminat(?:ed)?|led\s+(?:back[\s-]?)?light|front[\s-]?lit|frontlit|non[\s-]?(?:lit|light|backlit)|no[\s-]?(?:back[\s-]?)?light|without\s+(?:back[\s-]?)?light)\s*\]/gi,
+      " ",
+    );
+
+    // Inline poles/displays embedded in address text — strip and record
+    if (!poles || !displays) {
+      const pd = work.match(/(\d+)\s*poles?\s*[\/,·&]\s*(\d+)\s*displays?/i);
+      const dp = work.match(/(\d+)\s*displays?\s*[\/,·&]\s*(\d+)\s*poles?/i);
+      if (pd) {
+        if (!poles) poles = pd[1];
+        if (!displays) displays = pd[2];
+        isKiosk = true;
+        work = work.replace(pd[0], " ");
+      } else if (dp) {
+        if (!poles) poles = dp[2];
+        if (!displays) displays = dp[1];
+        isKiosk = true;
+        work = work.replace(dp[0], " ");
+      } else {
+        if (!poles) {
+          const pm = work.match(/(\d+)\s*(?:poles?|unipoles?)\b/i);
+          if (pm) { poles = pm[1]; isKiosk = true; work = work.replace(pm[0], " "); }
+        }
+        if (!displays) {
+          const dm = work.match(/(\d+)\s*displays?\b/i);
+          if (dm) { displays = dm[1]; isKiosk = true; work = work.replace(dm[0], " "); }
+        }
+      }
+    }
+
     // "Rate: 25,000" / "Rate : 25000" → extract value, remove label+value
     work = work.replace(
       /(?:rate|tariff)\s*[:=]\s*((?:₹|Rs\.?\s*)?[\d,]+(?:\s*\/?\s*-?)?)/gi,
@@ -233,12 +268,15 @@ function parseHoardingShapes(texts) {
 
     // ── Inline fallbacks on what's left ────────────────────────────
 
-    // Size not yet found — scan remaining work
+    // Size not yet found — scan remaining work and strip it
     if (!widthFt) {
       const sm = work.match(SIZE_INLINE);
       if (sm) {
         widthFt = sm[1];
         heightFt = sm[2];
+        work = work.replace(sm[0], " ");
+        if (sm.index === 0)
+          work = work.replace(/^\s*(?:ft\b|feet\b|')?\s*[:–-]?\s*/i, "");
       }
     }
 
@@ -396,6 +434,84 @@ function sizeStr(s) {
   return base;
 }
 
+// When a user types or pastes an address that embeds poles/displays numbers
+// or size dimensions, extract those values into their proper fields and return
+// a slide patch (with a cleaned address). Returns null if nothing was found.
+function extractFromAddress(text) {
+  if (!text) return null;
+  let work = text;
+  const fields = {};
+
+  // Combined "N poles / M displays" (or reversed, or with other separators)
+  const pd = work.match(/(\d+)\s*poles?\s*[\/,·&]\s*(\d+)\s*displays?/i);
+  const dp = work.match(/(\d+)\s*displays?\s*[\/,·&]\s*(\d+)\s*poles?/i);
+  if (pd) {
+    fields.isKiosk = true;
+    fields.poles = pd[1];
+    fields.displays = pd[2];
+    fields.widthFt = "";
+    fields.heightFt = "";
+    work = work.replace(pd[0], "");
+  } else if (dp) {
+    fields.isKiosk = true;
+    fields.poles = dp[2];
+    fields.displays = dp[1];
+    fields.widthFt = "";
+    fields.heightFt = "";
+    work = work.replace(dp[0], "");
+  } else {
+    // Individual poles
+    const pm = work.match(/(\d+)\s*(?:poles?|unipoles?)\b/i);
+    if (pm) {
+      fields.isKiosk = true;
+      fields.poles = pm[1];
+      work = work.replace(pm[0], "");
+    }
+    // Individual displays
+    const dm = work.match(/(\d+)\s*(?:displays?|faces?|sides?)\b/i);
+    if (dm) {
+      fields.isKiosk = true;
+      fields.displays = dm[1];
+      work = work.replace(dm[0], "");
+    }
+    if (fields.isKiosk) {
+      fields.widthFt = "";
+      fields.heightFt = "";
+    }
+  }
+
+  // Size dimensions — only when no kiosk pattern was found
+  if (!fields.isKiosk) {
+    const sm = work.match(/(\d{1,3}(?:\.\d+)?)\s*[xX×]\s*(\d{1,3}(?:\.\d+)?)(?:\s*(?:sq\.?\s*)?(?:ft|feet|'))?/i);
+    if (sm) {
+      fields.widthFt = sm[1];
+      fields.heightFt = sm[2];
+      work = work.replace(sm[0], "");
+    }
+  }
+
+  // [FRONTLIT], [NON-LIT] → backlit off; [BACKLIT] → backlit on
+  const backlitOff = /\[\s*(?:front[\s-]?lit|frontlit|non[\s-]?(?:lit|light|backlit|back[\s-]?lit)|no[\s-]?(?:back[\s-]?)?light|without\s+(?:back[\s-]?)?light)\s*\]/i;
+  const backlitOn = /\[\s*(?:back[\s-]?lit|backlit|backlight|illuminat(?:ed)?|led\s+(?:back[\s-]?)?light)\s*\]/i;
+  if (backlitOff.test(work)) {
+    fields.backlit = false;
+    work = work.replace(backlitOff, "");
+  } else if (backlitOn.test(work)) {
+    fields.backlit = true;
+    work = work.replace(backlitOn, "");
+  }
+
+  if (!Object.keys(fields).length) return null;
+
+  const cleaned = work
+    .replace(/,\s*,/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[\s,\/·]+|[\s,\/·]+$/g, "")
+    .trim();
+
+  return { address: cleaned, ...fields };
+}
+
 async function readPhoto(file) {
   if (!file || !file.type.startsWith("image/"))
     throw new Error("Choose a valid image.");
@@ -466,19 +582,14 @@ async function loadImage(src) {
   });
 }
 
-async function renderPhotoToCanvas(
-  photo,
-  photoX,
-  photoY,
-  photoScale,
-  outW,
-  outH,
-) {
+async function renderPhotoToCanvas(slide, outW, outH, drawHighlight = false) {
+  const { photo, photoX, photoY, photoScale } = slide;
   const img = await loadImage(photo);
   const zoom = photoScale ?? 1,
     px = (photoX ?? 50) / 100,
     py = (photoY ?? 50) / 100;
-  const baseScale = Math.max(outW / img.naturalWidth, outH / img.naturalHeight);
+  const fit = slide.fit === "contain" ? Math.min : Math.max;
+  const baseScale = fit(outW / img.naturalWidth, outH / img.naturalHeight);
   const finalScale = baseScale * zoom;
   const scaledW = img.naturalWidth * finalScale,
     scaledH = img.naturalHeight * finalScale;
@@ -487,7 +598,16 @@ async function renderPhotoToCanvas(
   const c = document.createElement("canvas");
   c.width = outW;
   c.height = outH;
-  c.getContext("2d").drawImage(img, -srcX, -srcY, scaledW, scaledH);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#f0f0f0";
+  ctx.fillRect(0, 0, outW, outH);
+  ctx.drawImage(img, -srcX, -srcY, scaledW, scaledH);
+  for (const { x, y, w, h, stroke, color } of drawHighlight ? slide.highlights || [] : []) {
+    const line = stroke * outW;
+    ctx.strokeStyle = "#" + (color || yellow);
+    ctx.lineWidth = line;
+    ctx.strokeRect(x * outW + line / 2, y * outH + line / 2, w * outW - line, h * outH - line);
+  }
   return c.toDataURL("image/jpeg", 0.93);
 }
 
@@ -564,7 +684,7 @@ function Presentation({ slides, proposal, start, close }) {
   );
 }
 
-const SlidePreview = ({ slide, proposal, choose, applyPhoto }) => {
+const SlidePreview = ({ slide, proposal, choose, applyPhoto, highlightEditor }) => {
   const photoStyle = slide.photo
     ? {
         objectFit: slide.fit || "cover",
@@ -686,7 +806,10 @@ const SlidePreview = ({ slide, proposal, choose, applyPhoto }) => {
       <div className="ppt-preview__title">{slide.title}</div>
       <div className="ppt-preview__photo">
         {slide.photo ? (
-          <img src={slide.photo} alt="" style={photoStyle} />
+          <>
+            <img src={slide.photo} alt="" draggable={false} style={photoStyle} />
+            <PhotoHighlights boxes={slide.highlights} editor={highlightEditor} />
+          </>
         ) : choose ? <PhotoTarget choose={choose} applyPhoto={applyPhoto} /> : null}
       </div>
       <InfoBox
@@ -718,7 +841,17 @@ const SlidePreview = ({ slide, proposal, choose, applyPhoto }) => {
 
 // ── Photo arranger ──────────────────────────────────────────────
 
-const PhotoArranger = ({ slide, slideIdx, onUpdate }) => {
+const PhotoArranger = ({ slide, slideIdx, onUpdate, highlightEditor }) => {
+  const boxes = slide.highlights || [];
+  const { active, select, save, remove, onDeleteKey } = highlightEditor;
+  const add = () => {
+    const offset = boxes.length * .618034 % 1;
+    const box = boxes.length ? {
+      ...initialHighlight, x: .04 + offset * .62, y: .04 + (offset * 3 % 1) * .42,
+    } : initialHighlight;
+    save([...boxes, box]);
+    select(boxes.length);
+  };
   const boxRef = useRef(null);
   const dragState = useRef(null);
   const startDrag = e => {
@@ -743,6 +876,20 @@ const PhotoArranger = ({ slide, slideIdx, onUpdate }) => {
     py = slide.photoY ?? 50;
   return (
     <div className="ppt-arranger">
+      <button className="st-btn ppt-highlight-toggle" onClick={add} onKeyDown={onDeleteKey}>Add highlight</button>
+      {boxes.length > 0 && <>
+        <div className="ppt-highlight-tools" onKeyDown={onDeleteKey}>
+          <select aria-label="Selected highlight" value={active} onChange={e => select(Number(e.target.value))}>
+            {boxes.map((_, i) => <option key={i} value={i}>Highlight {i + 1} of {boxes.length}</option>)}
+          </select>
+          <button className="ppt-remove-btn" onClick={remove} aria-label="Delete highlight" aria-keyshortcuts="Delete Backspace">
+            <MdOutlineDelete size={17} /> Delete
+          </button>
+        </div>
+        <HighlightStyle box={boxes[active]} widthPt={BW * 72} heightPt={BH * 72}
+          onChange={box => highlightEditor.replace(active, box)} />
+        <p className="ppt-fit-hint">Drag a box to move it. Drag its corners to resize. Press Delete or Backspace to remove it.</p>
+      </>}
       <div className="ppt-arranger__label">
         <span>Photo position</span>
         <button
@@ -765,7 +912,7 @@ const PhotoArranger = ({ slide, slideIdx, onUpdate }) => {
           src={slide.photo}
           alt=""
           style={{
-            objectFit: "cover",
+            objectFit: slide.fit || "cover",
             objectPosition: `${px}% ${py}%`,
             transform: zoom > 1 ? `scale(${zoom})` : "none",
             transformOrigin: `${px}% ${py}%`,
@@ -775,10 +922,10 @@ const PhotoArranger = ({ slide, slideIdx, onUpdate }) => {
             userSelect: "none",
           }}
         />
-        <div
+        {boxes.length ? <PhotoHighlights boxes={slide.highlights} editor={highlightEditor} /> : <div
           className="ppt-arranger__crosshair"
           style={{ left: `${px}%`, top: `${py}%` }}
-        />
+        />}
       </div>
       <div className="ppt-arranger__zoom">
         <span>Zoom</span>
@@ -817,6 +964,7 @@ const ContentTab = ({
   setDropZoneDragging,
   applyPhoto,
   photoMode,
+  highlightEditor,
 }) => {
   const upd = (patch) => updateSlide(slideIdx, patch);
   const { sites, error } = useInventory();
@@ -930,6 +1078,10 @@ const ContentTab = ({
             }}
             onFocus={() => setSearching(true)}
             onKeyDown={e => { if (e.key === "Escape") setSearching(false); }}
+            onBlur={() => {
+              const patch = extractFromAddress(slide.address || "");
+              if (patch) upd(patch);
+            }}
             style={{ minHeight: 70 }}
           />
           {error && <small>Site suggestions are unavailable. You can still enter an address.</small>}
@@ -1059,7 +1211,7 @@ const ContentTab = ({
                   </button>
                   <button
                     className="ppt-remove-btn"
-                    onClick={() => upd({ photo: "" })}
+                    onClick={() => upd({ photo: "", highlights: [] })}
                   >
                     <MdOutlineDelete size={17} /> Remove
                   </button>
@@ -1120,7 +1272,7 @@ const ContentTab = ({
         </div>
 
         {slide.photo && (
-          <PhotoArranger slide={slide} slideIdx={slideIdx} onUpdate={setSlides} />
+          <PhotoArranger slide={slide} slideIdx={slideIdx} onUpdate={setSlides} highlightEditor={highlightEditor} />
         )}
 
         <p className="ppt-editor__tip">
@@ -1139,11 +1291,12 @@ async function parsePPTXFile(file) {
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(file);
 
-  const aNS = "http://schemas.openxmlformats.org/drawingml/2006/main";
   const pNS = "http://schemas.openxmlformats.org/presentationml/2006/main";
   const pkgNS = "http://schemas.openxmlformats.org/package/2006/relationships";
   const parser = new DOMParser();
 
+  const themeXml = await zip.file("ppt/theme/theme1.xml")?.async("string");
+  const theme = themeXml ? themeColors(parser.parseFromString(themeXml, "application/xml")) : {};
   const presentation = await zip.file("ppt/presentation.xml")?.async("string");
   const size = parser.parseFromString(presentation || "", "application/xml").getElementsByTagNameNS(pNS, "sldSz")[0];
   const W_EMU = Number(size?.getAttribute("cx")) || 12192000;
@@ -1158,33 +1311,6 @@ async function parsePPTXFile(file) {
       else if (seg !== ".") parts.push(seg);
     }
     return parts.join("/");
-  };
-
-  const getShapes = (doc) => {
-    const out = [];
-    for (const sp of doc.getElementsByTagNameNS(pNS, "sp")) {
-      const xfrm = sp.getElementsByTagNameNS(aNS, "xfrm")[0];
-      if (!xfrm) continue;
-      const off = xfrm.getElementsByTagNameNS(aNS, "off")[0];
-      if (!off) continue;
-      const x = Math.round(
-        (parseInt(off.getAttribute("x") || 0) / W_EMU) * 100,
-      );
-      const y = Math.round(
-        (parseInt(off.getAttribute("y") || 0) / H_EMU) * 100,
-      );
-      const paras = sp.getElementsByTagNameNS(aNS, "p");
-      const lines = [];
-      for (const para of paras) {
-        const line = Array.from(para.getElementsByTagNameNS(aNS, "t"))
-          .map((t) => t.textContent)
-          .join("");
-        if (line.trim()) lines.push(line.trim());
-      }
-      const text = lines.join("\n").trim();
-      if (text) out.push({ x, y, text });
-    }
-    return out;
   };
 
   const getRels = async (slideFile) => {
@@ -1230,7 +1356,7 @@ async function parsePPTXFile(file) {
   for (const slideFile of slideFiles) {
     const xmlStr = await zip.files[slideFile].async("string");
     const doc = parser.parseFromString(xmlStr, "application/xml");
-    const shapes = getShapes(doc);
+    const shapes = slideTextShapes(doc, W_EMU, H_EMU);
     const rels = await getRels(slideFile);
 
     if (shapes.some((s) => s.text === "MEDIA PROPOSAL")) {
@@ -1261,7 +1387,7 @@ async function parsePPTXFile(file) {
     } else if (shapes.some((s) => s.text === "Thank You")) {
       slides.push(newThankyouSlide());
     } else {
-      const minaal = parseMinaalSlide(shapes);
+      const minaal = parseMinaalSlide(shapes.filter(s => s.x !== undefined && s.y !== undefined));
       const parsed = minaal ?? parseHoardingShapes(shapes.map((s) => s.text));
       const sl = newRegularSlide();
       sl.address = parsed.address;
@@ -1278,11 +1404,12 @@ async function parsePPTXFile(file) {
       if (parsed.rate) sl.rate = fmtRate(parsed.rate);
       if (minaal?.specialRate) sl.specialRate = fmtRate(minaal.specialRate);
       if (minaal?.title) sl.title = minaal.title;
-      sl.photo = await importSlidePhoto(
-        photoLayers(doc, W_EMU, H_EMU),
+      Object.assign(sl, await importSlidePhoto(
+        photoLayers(doc, W_EMU, H_EMU, theme),
         id => loadSlideImage(slideFile, id, rels),
         loadImage,
-      );
+        BW / BH,
+      ));
       slides.push(sl);
     }
   }
@@ -1312,6 +1439,7 @@ const PPTGenerator = () => {
   const importMenu = useRef(null);
   const [panel, setPanel] = useState("Slide");
   const [presenting, setPresenting] = useState(false);
+  const [selectedBox, setSelectedBox] = useState(0);
   const [photoMode, setPhotoMode] = useState(false);
   const titleRef = useRef(null);
   const [zoom, setZoom] = useState(100);
@@ -1330,6 +1458,7 @@ const PPTGenerator = () => {
   const slide = slides[selectedIdx] ?? slides[0];
   const coverIdx = slides.findIndex(s => s.type === "cover");
   useEffect(() => {
+    setSelectedBox(0);
     if (slide.type !== "regular") setPhotoMode(false);
     document.querySelector(".ppt-slide-row--active")?.scrollIntoView({ block: "nearest" });
   }, [slide.id, slide.type]);
@@ -1414,6 +1543,29 @@ const PPTGenerator = () => {
     [],
   );
 
+  const boxes = slide.highlights || [];
+  const activeBox = Math.min(selectedBox, Math.max(0, boxes.length - 1));
+  const removeHighlight = () => {
+    updateSlide(selectedIdx, { highlights: boxes.filter((_, i) => i !== activeBox) });
+    setSelectedBox(Math.max(0, activeBox - 1));
+  };
+  const highlightEditor = {
+    active: activeBox,
+    remove: removeHighlight,
+    onDeleteKey(e) {
+      if (!boxes.length || (e.key !== "Delete" && e.key !== "Backspace")) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.nativeEvent.isComposing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) removeHighlight();
+    },
+    select: setSelectedBox,
+    save: highlights => updateSlide(selectedIdx, { highlights }),
+    replace: (index, box) => updateSlide(selectedIdx, {
+      highlights: boxes.map((item, i) => i === index ? box : item),
+    }),
+  };
+
   // ── Slide management ────────────────────────────────────────
 
   const addSlide = () => {
@@ -1479,7 +1631,7 @@ const PPTGenerator = () => {
     if (!file) return;
     try {
       const photo = await readPhoto(file);
-      setSlides(prev => prev.map(item => item.id === slide.id ? { ...item, ...photo } : item));
+      setSlides(prev => prev.map(item => item.id === slide.id ? { ...item, ...photo, highlights: [] } : item));
       showToast("Photo added.");
     } catch (e) {
       showToast(e.message);
@@ -1525,7 +1677,9 @@ const PPTGenerator = () => {
       const d = JSON.parse(await file.text());
       if (!Array.isArray(d.slides) || !d.slides.length)
         throw new Error("Invalid draft.");
-      setSlides(ensureMandatorySlides(d.slides));
+      setSlides(ensureMandatorySlides(d.slides.map(({ highlight, ...item }) =>
+        highlight && !item.highlights ? { ...item, highlights: [highlight] } : item
+      )));
       setProposal(d.proposal || "Outdoor Advertising Proposal");
       setSelectedIdx(0);
       showToast("Draft opened.");
@@ -2073,14 +2227,20 @@ const PPTGenerator = () => {
           });
           if (s.photo) {
             const imgData = await renderPhotoToCanvas(
-              s.photo,
-              s.photoX,
-              s.photoY,
-              s.photoScale,
+              s,
               Math.round(BW * 150),
               Math.round(BH * 150),
             );
             sl.addImage({ data: imgData, x: BX, y: BY, w: BW, h: BH });
+            for (const { x, y, w, h, stroke, color = yellow } of s.highlights || []) {
+              const line = stroke * BW;
+              sl.addShape(pptx.ShapeType.rect, {
+                x: BX + x * BW + line / 2, y: BY + y * BH + line / 2,
+                w: w * BW - line, h: h * BH - line,
+                fill: { color, transparency: 100 },
+                line: { color, width: line * 72 },
+              });
+            }
           }
           const sz = sizeStr(s);
           const rateOk = hasRate(s.rate);
@@ -2190,12 +2350,10 @@ const PPTGenerator = () => {
             const bw = Math.round(cpx(64.4)),
               bh = Math.round(cpy(73.5));
             const pData = await renderPhotoToCanvas(
-              s.photo,
-              s.photoX,
-              s.photoY,
-              s.photoScale,
+              s,
               bw,
               bh,
+              true,
             );
             ctx.drawImage(await loadImage(pData), cpx(4), cpy(18), bw, bh);
           }
@@ -2551,7 +2709,8 @@ const PPTGenerator = () => {
         </div>
         <div className="ppt-preview-wrapper">
           <div className="ppt-preview-scaler" style={{ "--ppt-zoom": zoom / 100 }}>
-            <SlidePreview slide={slide} proposal={proposal} choose={() => photoRef.current?.click()} applyPhoto={applyPhoto} />
+            <SlidePreview slide={slide} proposal={proposal} choose={() => photoRef.current?.click()} applyPhoto={applyPhoto}
+              highlightEditor={photoMode ? highlightEditor : undefined} />
           </div>
         </div>
         <div className="ppt-stage__foot">
@@ -2578,6 +2737,7 @@ const PPTGenerator = () => {
         <ContentTab
           key={slide.id}
           photoMode={photoMode}
+          highlightEditor={highlightEditor}
           slide={slide}
           slideIdx={selectedIdx}
           updateSlide={updateSlide}
