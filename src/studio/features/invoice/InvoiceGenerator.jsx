@@ -6,7 +6,11 @@ import React, {
   useMemo,
 } from "react";
 import { Link, Navigate, useLocation, useOutletContext } from "react-router-dom";
-import { bookingInvoice } from "./bookingInvoice";
+import { bookingInvoice, runningCampaigns } from "./bookingInvoice";
+import { SavedGST, saveGST } from "./ClientGST";
+import { formatDate } from "../inventory/inventoryDetails";
+import { useIsMobile } from "../../../shared/hooks/useMediaQuery";
+import { MdOutlineEdit, MdOutlinePictureAsPdf, MdOutlineCampaign, MdDownload } from "react-icons/md";
 import { useNavActions } from "../../context/NavActionsContext";
 import {
   generateInvoicePdf,
@@ -487,7 +491,7 @@ const siteDetail = (site) => {
   const width = String(site?.widthFt ?? "").trim();
   const height = String(site?.heightFt ?? "").trim();
   const size = site?.isKiosk
-    ? `${site.poles} poles / ${site.displays} displays`
+    ? site.bookedPoles ? `${site.bookedPoles} poles` : `${site.poles} poles / ${site.displays} displays`
     : width && height ? `${width} x ${height}ft` : "";
   return [city, size, site?.backlit === true ? "Backlit" : ""]
     .filter(Boolean)
@@ -916,10 +920,52 @@ const InvoiceGenerator = () => {
       </div>
     );
   }
-  return <InvoiceEditor key={selection ? location.key : "manual"} session={session} booking={booking} />;
+  return <InvoiceDraft key={location.key} session={session} selection={selection} />;
 };
 
-const InvoiceEditor = ({ session, booking }) => {
+function InvoiceDraft({ session, selection }) {
+  const { sites, today, loading, error } = useInventory();
+  const [source, setSource] = useState(selection);
+  const [lastIssued, setLastIssued] = useState(null);
+  const [pendingGST, setPendingGST] = useState([]);
+  const dirty = useRef(false);
+  const mobile = useIsMobile();
+  const active = useMemo(() => runningCampaigns(sites, today), [sites, today]);
+  const booking = source && bookingInvoice(sites, source);
+  const sourceKey = source?.campaignId || source?.id || "";
+  const optionKey = site => site.booking.campaignId || site._id;
+  const changeCampaign = id => {
+    if (dirty.current && !window.confirm("Replace this draft? Unsaved invoice details will be cleared.")) return;
+    const site = active.find(c => optionKey(c.members[0]) === id)?.members[0];
+    dirty.current = false;
+    setSource(site ? { id: site._id, campaignId: site.booking.campaignId, updatedAt: site.updatedAt } : null);
+  };
+  const picker = (
+    <label className="inv-campaign-picker">
+      <span><MdOutlineCampaign size={19} /> Running campaigns</span>
+      <select className="st-field__select" disabled={loading} value={sourceKey}
+        onChange={e => changeCampaign(e.target.value)}>
+        <option value="">{loading ? "Loading campaigns…" : error ? "Campaigns unavailable · Manual invoice"
+          : active.length ? "Manual invoice" : "Manual invoice · No running campaigns"}</option>
+        {source && !active.some(c => optionKey(c.members[0]) === sourceKey) &&
+          <option value={sourceKey}>{booking?.campaignName || booking?.clientName} · From dashboard</option>}
+        {active.map(({ key, members, name, start, end }) => (
+          <option key={key} value={optionKey(members[0])}>
+            {name}{members[0].booking.campaignName ? " · " + members[0].booking.clientName : ""}
+            {!mobile && " · " + formatDate(start) + " – " + formatDate(end)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return <InvoiceEditor key={sourceKey || "manual"} session={session} booking={booking}
+    picker={picker} dirty={dirty} lastIssued={lastIssued} setLastIssued={setLastIssued}
+    pendingGST={pendingGST} setPendingGST={setPendingGST} />;
+};
+
+const InvoiceEditor = ({ session, booking, picker, dirty, lastIssued, setLastIssued, pendingGST, setPendingGST }) => {
+  const mobile = useIsMobile();
+  const [preview, setPreview] = useState(false);
   const setNavSlot = useNavActions();
   const { sites, error: inventoryError } = useInventory();
   const siteIndex = useMemo(() => buildSiteIndex(sites), [sites]);
@@ -938,7 +984,36 @@ const InvoiceEditor = ({ session, booking }) => {
   const [toast, setToast] = useState("");
   const generateRef = useRef(null);
   const issuingRef = useRef(false);
-  const [lastIssued, setLastIssued] = useState(null);
+  const [savingGST, setSavingGST] = useState(false);
+  const [pendingRecord, setPendingRecord] = useState(null);
+  const [savingRecord, setSavingRecord] = useState(false);
+  const saveRecord = useCallback(async (record) => {
+    setSavingRecord(true);
+    try {
+      const r = await fetch("/api/invoice/record", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(record),
+      });
+      if (!r.ok && r.status !== 409) throw new Error("Save failed");
+      setPendingRecord(null);
+    } catch {
+      setPendingRecord(record);
+    } finally {
+      setSavingRecord(false);
+    }
+  }, []);
+  const persistGST = async record => {
+    setSavingGST(true);
+    try {
+      await saveGST(record);
+      setPendingGST(prev => prev.filter(item => item.gstin !== record.gstin));
+    } catch {
+      setPendingGST(prev => [...prev.filter(item => item.gstin !== record.gstin), record]);
+    } finally {
+      setSavingGST(false);
+    }
+  };
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -1044,6 +1119,7 @@ const InvoiceEditor = ({ session, booking }) => {
 
   const prefillGST = () => {
     if (!gstReady) return;
+    dirty.current = true;
     setClientName(gstClient.legalName);
     // If the provider omitted the registered address, preserve manual input.
     if (gstClient.address) setClientAddress(gstClient.address);
@@ -1314,13 +1390,14 @@ const InvoiceEditor = ({ session, booking }) => {
   useEffect(() => {
     if (!setNavSlot) return;
     setNavSlot(
-      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+      <div className="inv-issue-actions">
         {lastIssued && (
           <button
             type="button"
             className="st-btn"
             style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
             disabled={busy}
+            aria-label="Re-download last"
             title={
               "Download " +
               lastIssued.number +
@@ -1335,13 +1412,13 @@ const InvoiceEditor = ({ session, booking }) => {
               }
             }}
           >
-            Re-download last
+            <MdDownload size={17} /><span>Re-download last</span>
           </button>
         )}
         <button
           className="st-btn st-btn--gold"
           style={{ padding: "0.4rem 0.875rem", fontSize: "0.8125rem" }}
-          disabled={busy}
+          disabled={busy || savingGST}
           onClick={() => generateRef.current?.()}
         >
           {busy ? (
@@ -1358,12 +1435,12 @@ const InvoiceEditor = ({ session, booking }) => {
       </div>,
     );
     return () => setNavSlot(null);
-  }, [busy, lastIssued, setNavSlot, showToast]);
+  }, [busy, savingGST, lastIssued, setNavSlot, showToast]);
 
   // ── PDF generation ───────────────────────────────────────────────
 
   async function generatePDF() {
-    if (issuingRef.current) return;
+    if (issuingRef.current || savingGST) return;
     if (sequenceState.error) {
       showToast(sequenceState.error);
       return;
@@ -1376,6 +1453,14 @@ const InvoiceEditor = ({ session, booking }) => {
       showToast(
         "Invoice number must be 1–16 letters, digits, slashes or hyphens.",
       );
+      return;
+    }
+    if (gstin && clientName.trim().length > 300) {
+      showToast("Use a client name of up to 300 characters.");
+      return;
+    }
+    if (gstin && !gstFormat.valid) {
+      showToast("Check the client GSTIN or leave it blank.");
       return;
     }
     if (!minaalGST.trim() || !placeOfSupply.trim()) {
@@ -1436,12 +1521,28 @@ const InvoiceEditor = ({ session, booking }) => {
         manualInvoiceNo,
       );
       setLastIssued(issued);
+      if (gstin) {
+        persistGST({
+          clientName: clientName.trim(), gstin,
+          bookingName: booking && (clientName === booking.clientName || lastPrefilledGST === gstin)
+            ? booking.clientName : undefined,
+        });
+      }
       // A manual number is a one-invoice override. Return to automatic
       // numbering for the next new invoice.
       setManualInvoiceNo(null);
       // Update the preview to display the next available invoice number.
       setSequenceRevision((value) => value + 1);
       downloadInvoicePdf(issued.bytes, issued.number);
+      saveRecord({
+        invoiceNo: issued.number,
+        invoiceDate,
+        dueDate: paymentDueDate || undefined,
+        clientName: clientName.trim(),
+        clientGST: gstin || undefined,
+        campaignName: (booking?.campaignName || campaignRef.trim()) || undefined,
+        totalPaise: draft.totals?.totalPaise ?? 0,
+      });
       showToast(
         "Invoice " +
           issued.number +
@@ -1471,15 +1572,31 @@ const InvoiceEditor = ({ session, booking }) => {
   // ── Line item rows ───────────────────────────────────────────────
 
   return (
-    <div className="inv-page inv-page--wide-preview">
+    <div className="inv-page inv-page--wide-preview" data-preview={preview}>
       <style>{INVOICE_LAYOUT_CSS}</style>
+      <div className="st-phone-tabs">
+        <button aria-pressed={!preview} onClick={() => setPreview(false)}><MdOutlineEdit /> Invoice</button>
+        <button aria-pressed={preview} onClick={() => setPreview(true)}><MdOutlinePictureAsPdf /> Preview &amp; tax</button>
+      </div>
+      {pendingGST.length > 0 && <div role="alert" className="inv-save-warning">
+        Invoice issued. GSTIN for {pendingGST[0].clientName} wasn’t saved.
+        <button className="st-btn" disabled={savingGST || busy} onClick={() => persistGST(pendingGST[0])}>Retry save</button>
+      </div>}
+      {pendingRecord && <div role="alert" className="inv-save-warning">
+        Invoice issued. Payment record wasn’t saved.
+        <button className="st-btn" disabled={savingRecord || busy} onClick={() => saveRecord(pendingRecord)}>Retry save</button>
+      </div>}
       {/* ── Left: scrollable form ── */}
       <div className="inv-editor-col">
         <div className="inv-editor">
+          <fieldset className="inv-source" disabled={busy || savingGST}>{picker}</fieldset>
+          <div className="inv-fields" onChangeCapture={() => { dirty.current = true; }}
+            onClickCapture={e => { if (e.target.closest(".inv-add-site-btn, .inv-icon-btn, .inv-site-option")) dirty.current = true; }}>
           {booking && (
             <div className="inv-booking-note">
-              <strong>Draft from {booking.items.length} {booking.items.length === 1 ? "booking" : "bookings"} for {booking.clientName}</strong>
-              Review the sites, billing dates and GST before generating. Changes here only affect this invoice.
+              <strong>{booking.clientName} · {booking.items.length} {booking.items.length === 1 ? "site" : "sites"}</strong>
+              {formatDate(booking.from)} – {formatDate(booking.to)}
+              {!mobile && <span>Review the sites, billing dates and GST before generating. Changes here only affect this invoice.</span>}
             </div>
           )}
           {/* Client & Invoice Details */}
@@ -1495,6 +1612,10 @@ const InvoiceEditor = ({ session, booking }) => {
                   <label className="inv-label" htmlFor="client-gstin">
                     Client GSTIN
                   </label>
+                  {!gstin && <SavedGST clientName={clientName} onSelect={value => {
+                    dirty.current = true;
+                    setClientGST(value);
+                  }} />}
                   <div
                     style={{ display: "flex", alignItems: "stretch", gap: 8 }}
                   >
@@ -1508,7 +1629,7 @@ const InvoiceEditor = ({ session, booking }) => {
                         flex: 1,
                         minWidth: 0,
                       }}
-                      placeholder="Enter 15-character GSTIN"
+                      placeholder={mobile ? "Client GSTIN" : "Enter 15-character GSTIN"}
                       maxLength={15}
                       autoComplete="off"
                       spellCheck={false}
@@ -1851,7 +1972,7 @@ const InvoiceEditor = ({ session, booking }) => {
           <InvoiceSection
             title="Campaign details"
             icon="▦"
-            defaultOpen={Boolean(booking)}
+            defaultOpen={!mobile && Boolean(booking)}
             included={includeCampaign}
             onIncludedChange={setIncludeCampaign}
           >
@@ -1895,7 +2016,7 @@ const InvoiceEditor = ({ session, booking }) => {
           <InvoiceSection
             title="Media rental charges"
             icon="▤"
-            defaultOpen
+            defaultOpen={!mobile || !booking}
             included={includeMedia}
             onIncludedChange={setIncludeMedia}
             action={{
@@ -2113,6 +2234,7 @@ const InvoiceEditor = ({ session, booking }) => {
               ))}
             </div>
           </InvoiceSection>
+          </div>
         </div>
         {/* /inv-editor */}
       </div>
@@ -2124,7 +2246,7 @@ const InvoiceEditor = ({ session, booking }) => {
         <div className="inv-preview-bar">
           <div className="inv-preview-bar-top">
             <span className="inv-preview-bar-title">Live Preview</span>
-            <div className="inv-preview-controls">
+            <div className="inv-preview-controls" onChangeCapture={() => { dirty.current = true; }}>
               <div className="inv-preview-ctrl-field">
                 <label className="inv-preview-ctrl-label">Discount (₹)</label>
                 <input
@@ -2201,7 +2323,7 @@ const InvoiceEditor = ({ session, booking }) => {
           </div>
           <button
             className="inv-generate"
-            disabled={busy}
+            disabled={busy || savingGST}
             onClick={() => generateRef.current?.()}
           >
             {busy ? (
@@ -2231,7 +2353,17 @@ const InvoiceEditor = ({ session, booking }) => {
         )}
         {/* Live PDF preview */}
         <div className="inv-preview-scroll">
-          {previewUrl ? (
+          {mobile && previewUrl ? (
+            <div className="inv-phone-pdf">
+              <MdOutlinePictureAsPdf size={36} />
+              <strong>{clientName || "Invoice draft"}</strong>
+              <span>{invoiceNo || "Draft"} · {formatDate(invoiceDate || indiaDate())}</span>
+              {!previewSpinner && <a className="st-btn" href={previewUrl} target="_blank" rel="noreferrer">
+                Open PDF preview
+              </a>}
+              <small>Check the PDF before generating. Previewing won’t issue an invoice.</small>
+            </div>
+          ) : previewUrl ? (
             <iframe
               key={previewUrl}
               src={previewUrl + "#view=FitH&navpanes=0"}

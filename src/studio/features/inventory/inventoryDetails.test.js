@@ -1,5 +1,5 @@
 import {
-  afterBooking, bookedValue, filterByStatus, indiaDate, money, monthlyPaise, monthlyValue, siteStatus,
+  afterBooking, bookedValue, filterByStatus, indiaDate, money, monthlyPaise, monthlyValue, siteStatus, withPoleCapacity,
 } from "./inventoryDetails";
 import { readInventorySheet } from "./inventorySheet";
 
@@ -71,4 +71,16 @@ test("Excel handles date cells and ignores editor names supplied by a spreadshee
   expect(rows[0].booking).toEqual({
     clientName: "Example client", startDate: "2026-12-30", endDate: "2026-12-31", bookedPrice: "685.25",
   });
+});
+
+test("partial capacity is counted once, with booked totals and free list value separated", () => {
+  const site = withPoleCapacity({
+    isKiosk: true, poles: "100", price: 1000, priceUnit: "pole", availability: "booked",
+    allocations: [10, 20, 40].map(poles => ({ startDate: today, endDate: today, poles, bookedPrice: poles * 100 })),
+  }, today);
+  expect(siteStatus(site, today)).toBe("partial");
+  expect(site.free).toBe(30);
+  expect(monthlyValue([site])).toEqual({ count: 1, value: 3000000 });
+  expect(bookedValue([site])).toEqual({ count: 1, value: 700000 });
+  expect(withPoleCapacity(site, "2027-01-02").free).toBe(100);
 });

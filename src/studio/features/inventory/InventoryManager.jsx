@@ -26,7 +26,7 @@ import { campaignsFor } from "../dashboard/campaigns";
 import InventoryDialog from "./InventoryDialog";
 import { downloadInventorySheet } from "./inventorySheet";
 import {
-  filterByStatus, formatDate, money, monthlyPaise, siteStatus, statuses, statusFilters, updatedTime,
+  filterByStatus, formatDate, money, monthlyPaise, siteStatus, statusFilters, updatedTime,
 } from "./inventoryDetails";
 
 const filters = {
@@ -39,19 +39,19 @@ const filters = {
 function SiteRow({ site, onAction }) {
   const { today } = useInventory();
   const [open, setOpen] = useState(false);
-  const { booking, address, isKiosk } = site;
+  const { booking, address, isKiosk, allocations = [] } = site;
   const status = siteStatus(site, today);
-  const free = !booking && (!site.availability || site.availability === "available");
+  const free = allocations.length > 0 || !booking && (!site.availability || site.availability === "available");
   const title = booking?.campaignName || booking?.clientName;
   const size = isKiosk ? `${site.poles} poles · ${site.displays} displays` : `${site.widthFt} × ${site.heightFt} ft`;
   const Icon = isKiosk ? MdViewWeek : MdOutlineDvr;
   const badge = status === "review" ? "Review now" : booking?.startDate > today ? "Scheduled"
-    : statuses[site.availability] || "Not set";
+    : statusFilters[status] || "Not set";
   const expand = () => setOpen(value => !value);
   const edit = () => onAction({ mode: "edit", site });
   return (
     <>
-      <tr className="iv-site">
+      <tr className="iv-site" data-expanded={open}>
         <td>
           <button type="button" className="iv-identity" onClick={expand} aria-expanded={open}>
             <span className={isKiosk ? "iv-symbol iv-kiosk" : "iv-symbol"}><Icon size={23} /></span>
@@ -66,7 +66,12 @@ function SiteRow({ site, onAction }) {
         </td>
         <td>
           <span className={`iv-status iv-status--${status}`}>{badge}</span>
-          {site.nextAvailable && <div className="iv-label">{status === "review" ? "Due" : "Free"} {formatDate(site.nextAvailable)}</div>}
+          {allocations.length > 0 && <div className="iv-capacity">
+            <strong>{site.free} of {site.poles} free</strong>
+            <meter min="0" max={site.poles} value={site.poles - site.free} aria-label="Booked poles" />
+            {site.nextAvailable && <small>+{site.released} on {formatDate(site.nextAvailable)}</small>}
+          </div>}
+          {!allocations.length && site.nextAvailable && <div className="iv-label">{status === "review" ? "Due" : "Free"} {formatDate(site.nextAvailable)}</div>}
         </td>
         <td className="iv-cost">
           {site.price == null ? <span className="iv-muted">Not set</span> : <strong>{money(monthlyPaise(site))}</strong>}
@@ -79,12 +84,12 @@ function SiteRow({ site, onAction }) {
             <button type="button" className="iv-book" onClick={() => onAction({ mode: "campaign", site })}
               aria-label={booking ? `Edit campaign ${title} for ${address}` : `Book ${address}`}>
               {booking ? <MdOutlineCampaign size={19} /> : <MdAdd size={17} />}
-              <span>{title || "Book site"}</span>
+              <span>{title || (isKiosk ? (site.free === 0 ? "Check dates" : "Book poles") : "Book site")}</span>
             </button>
           ) : site.availability === "booked" ? <button className="iv-link" onClick={edit}>Add details</button> : "—"}
         </td>
         <td className="iv-actions">
-          <button className="iv-icon" type="button" aria-label={`Edit site ${address}`} title="Edit site" onClick={edit}>
+          <button className="iv-icon iv-edit" type="button" aria-label={`Edit site ${address}`} title="Edit site" onClick={edit}>
             <MdOutlineEdit size={19} />
           </button>
           <button className="iv-icon" type="button" aria-label={`Details for ${address}`} title="Site details"
@@ -95,6 +100,18 @@ function SiteRow({ site, onAction }) {
       </tr>
       {open && <tr className="iv-details">
         <td colSpan={5}>
+          {allocations.length > 0 && <div className="iv-allocations">
+            <strong>{site.poles - site.free} poles booked today · {site.free} free</strong>
+            {allocations.map(b => (
+              <button key={b.campaignId} type="button"
+                onClick={() => onAction({ mode: "campaign", site, allocation: b })}>
+                <span><strong>{b.clientName} · {b.poles} poles</strong>
+                  <small>{b.campaignName} · {formatDate(b.startDate)} – {formatDate(b.endDate)}</small>
+                </span>
+                <strong>{money(Math.round(b.bookedPrice * 100))}</strong><MdOutlineEdit />
+              </button>
+            ))}
+          </div>}
           <div className="iv-more">
             {site.label && site.label !== address && <div><small>Site name</small>{site.label}</div>}
             {booking && <>
@@ -105,9 +122,9 @@ function SiteRow({ site, onAction }) {
             <div><small>Updated by</small>{site.updatedBy || "Not recorded"}
               {site.updatedAt && <small>{updatedTime(site.updatedAt)}</small>}
             </div>
-            <button className="iv-link iv-del" type="button" onClick={() => onAction({ mode: "remove", site })}>
+            {!allocations.length && <button className="iv-link iv-del" type="button" onClick={() => onAction({ mode: "remove", site })}>
               <MdOutlineDelete size={18} /> Remove site
-            </button>
+            </button>}
           </div>
         </td>
       </tr>}
@@ -225,14 +242,17 @@ export default function InventoryManager() {
     setDialog(null);
   };
 
-  const current = dialog?.mode === "campaign" && dialog.site?.booking
-    ? campaignsFor(sites).find(group => group.members.includes(dialog.site)) : null;
+  const selectedBooking = dialog?.allocation || dialog?.site?.booking;
+  const current = dialog?.mode === "campaign" && selectedBooking
+    ? campaignsFor(sites).find(group => group.members.some(member => member.booking === selectedBooking)) : null;
+  const partial = filterByStatus(sites, "partial", today).length;
   const matching = useMemo(() => filterByStatus(sites, status, today), [sites, status, today]);
   const filtered = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/);
     return matching.filter((site) => {
       if (!filters[filter](site)) return false;
-      const text = `${site.address} ${site.label || ""} ${site.booking?.clientName || ""} ${site.booking?.campaignName || ""}`.toLowerCase();
+      const bookings = site.allocations?.length ? site.allocations : [site.booking];
+      const text = [site.address, site.label, ...bookings.flatMap(b => [b?.clientName, b?.campaignName])].join(" ").toLowerCase();
       return words.every((word) => text.includes(word));
     });
   }, [matching, filter, query]);
@@ -243,7 +263,10 @@ export default function InventoryManager() {
         <div>
           <h1 className="st-page__title">Site inventory</h1>
           <p className="st-page__sub">
-            {loading ? "Loading…" : `${sites.length} sites · ${filterByStatus(sites, "available", today).length} available · ${filterByStatus(sites, "booked", today).length} booked`}
+            {loading ? "Loading…" : <>
+              {sites.length} {sites.length === 1 ? "site" : "sites"} · {filterByStatus(sites, "empty", today).length} fully free
+              {partial > 0 && ` · ${partial} partly booked`} · {filterByStatus(sites, "full", today).length} fully booked
+            </>}
           </p>
         </div>
         <div className="iv-tools">
@@ -306,7 +329,7 @@ export default function InventoryManager() {
                   className="st-field__input"
                   type="search"
                   aria-label="Search by site, client or campaign"
-                  placeholder="Site, client or campaign"
+                  placeholder="Search sites"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                 />

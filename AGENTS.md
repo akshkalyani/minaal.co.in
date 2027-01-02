@@ -207,7 +207,7 @@ Edits and removals use `_id` and `updatedAt` to detect stale records. Excel impo
 addresses ignoring case and repeated spaces. Use Edit to rename an address.
 Keep dimensions in feet as strings for hoardings and use `poles` and `displays` for kiosks.
 
-Dashboard and Inventory work on phones and desktops. The CEO lands on Dashboard.
+Dashboard, Inventory, Proposal Builder and Invoice work on phones and desktops. The CEO lands on Dashboard.
 CEOs and management create and edit whole campaigns from Inventory. CEOs also have these actions on Dashboard.
 Campaign updates check all original site versions, release deselected sites and book added sites in one MongoDB
 transaction (requires Atlas or a replica set). Each booking retains campaignId and
@@ -217,11 +217,17 @@ Use the session verified by StudioGuard for dashboard access and navigation.
 `price` is the monthly rate in rupees. `priceUnit` is `site` for a hoarding, or `site`,
 `pole` or `display` for a kiosk. Compute monthly totals in paise. Count each site once.
 Exclude draft and missing prices. Available value uses monthly list prices.
-Booked value adds the actual totals of current and scheduled bookings once per site.
+Booked value adds the agreed total of each current or scheduled booking once.
+Kiosks use an `allocations` array of bookings with integer `poles` and campaign IDs.
+Check peak demand across inclusive dates in the campaign transaction. The dashboard
+derives today's free poles, partial status and next increase in availability. Kiosk
+list prices are prorated by the share of poles. Excel exports allocations on a reference
+sheet. Manage quantities in campaigns. Imports must preserve existing allocations.
+Legacy kiosk bookings without quantities reserve the entire site until edited.
 The API sets `updatedBy` from the verified session for every edit and import.
 
 `availability` is `available`, `booked`, `hold` or `unavailable`. Store `nextAvailable` as
-YYYY-MM-DD in India. A booked site holds one `booking` with `clientName`, `startDate`,
+YYYY-MM-DD in India. A hoarding or legacy booked site holds one `booking` with `clientName`, `startDate`,
 `endDate` and `bookedPrice` in rupees for the whole site and period. The end date is
 inclusive. Compute next availability on the server as the next calendar day, including
 on import. Changing to another status clears the booking. Holds require a manual date.
@@ -248,13 +254,20 @@ preserve the corresponding saved data.
 
 ### Invoice generator
 
-- The CEO's Dashboard → Generate invoice opens an editable draft. Only the selected site ID
+- Running campaigns include groups with a booked site active today in India, inclusive.
+  The invoice picker loads the whole campaign as an editable draft.
+- After issuing, save a supplied client GSTIN via CEO-only PUT /api/invoice/client.
+  MongoDB collection invoiceClients uses GSTIN as the document ID. POST to the same
+  endpoint for exact name suggestions. Never save during preview or re-download.
+  Invoice numbering remains per browser. A failed GSTIN save can be retried independently.
+
+- The CEO's Dashboard → Generate invoice opens an editable draft. Only the selected site ID, campaign ID
   and version travel in route state. `bookingInvoice.js` groups sites still marked Booked
   by campaign ID and exact client name ignoring case and extra spaces. Each agreed total is a single fixed
   charge before GST. Mixed booking periods appear on individual lines. Draft edits do
   not update inventory and opening a draft does not issue an invoice.
 - `invoicePdf.js` is the single source of truth for invoice maths **and** PDF layout. The live
-  preview (an `<iframe>` of the real PDF) and the download both call `generateInvoicePdf`. Never
+  preview (an `<iframe>` on desktop or a link to the real PDF on mobile) and the download both call `generateInvoicePdf`. Never
   draw invoice content anywhere else.
 - Maths is in integer **paise**. Discount is split across lines in proportion to their value.
   GST is grouped by rate; CGST+SGST (intra-state), IGST (inter-state), or none.

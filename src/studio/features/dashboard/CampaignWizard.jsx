@@ -2,14 +2,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { MdClose, MdArrowForward, MdCheck } from "react-icons/md";
 import { useInventory } from "../../context/InventoryContext";
 import { afterBooking, formatDate, money, statuses } from "../inventory/inventoryDetails";
-import { suggestedPrice } from "./campaigns";
+import { freePoles } from "../../../shared/data/kioskCapacity";
+import { campaignSites, suggestedPrice } from "./campaigns";
 
 const steps = ["Choose sites", "Campaign dates", "Site details", "Confirm"];
 const version = ({ _id, updatedAt }) => ({ _id, updatedAt });
 
 function existingLines(campaign) {
   return Object.fromEntries((campaign?.members || []).map(({ _id, booking }) => [_id, {
-    startDate: booking.startDate, endDate: booking.endDate, bookedPrice: String(booking.bookedPrice),
+    poles: booking.poles, startDate: booking.startDate, endDate: booking.endDate, bookedPrice: String(booking.bookedPrice),
   }]));
 }
 
@@ -49,19 +50,22 @@ export default function CampaignWizard({ close, saved, campaign, initialSite }) 
 
   const clientName = client.trim().replace(/\s+/g, " ");
   const campaignName = name.trim() || clientName + " campaign";
-  const clients = [...new Set(sites.map(s => s.booking?.clientName).filter(Boolean))];
+  const clients = [...new Set(campaignSites(sites).map(s => s.booking?.clientName).filter(Boolean))];
   const removed = campaign?.members.filter(site => !chosen[site._id]) || [];
   const priority = site => (original[site._id] || initialSite?._id === site._id) ? 2
-    : !site.booking && (!site.availability || site.availability === "available") ? 1 : 0;
+    : site.allocations?.length || (!site.booking && (!site.availability || site.availability === "available")) ? 1 : 0;
   const matches = sites.filter(s => (!type || (type === "Kiosk") === s.isKiosk) &&
     [s.address, s.label].some(v => v?.toLowerCase().includes(search.trim().toLowerCase())))
     .sort((a, b) => priority(b) - priority(a));
   const lines = sites.filter(s => chosen[s._id]).map(site => {
     const custom = chosen[site._id];
     const { startDate, endDate } = { ...dates, ...custom };
-    const bookedPrice = custom.bookedPrice ?? suggestedPrice(site, startDate, endDate);
-    return { site, startDate, endDate, bookedPrice };
+    const limit = site.isKiosk ? freePoles(site, startDate, endDate, booking?.campaignId) : null;
+    const poles = site.isKiosk ? custom.poles ?? (limit || "") : undefined;
+    const bookedPrice = custom.bookedPrice ?? suggestedPrice(site, startDate, endDate, poles);
+    return { site, startDate, endDate, bookedPrice, limit, poles };
   });
+  const release = campaign && !lines.length && campaign.members.every(s => s.isKiosk);
   const total = lines.reduce((sum, l) => sum + Math.round(Number(l.bookedPrice) * 100), 0);
   const change = (id, fields) => setChosen(prev => ({ ...prev, [id]: { ...prev[id], ...fields } }));
   const changeDates = fields => {
@@ -71,20 +75,21 @@ export default function CampaignWizard({ close, saved, campaign, initialSite }) 
   };
   const submit = async e => {
     e.preventDefault();
-    if (busy || !lines.length) return;
+    if (busy || (!lines.length && !release)) return;
+    if (release && step === 0) return setStep(3);
     setError("");
     if (step === 1 && !clientName) return setError("Enter a client name.");
     if (step < 3) return setStep(step + 1);
     setBusy(true);
     try {
       await saveCampaign({
-        clientName, campaignName,
+        clientName, campaignName, release,
         original: campaign && {
           clientName: booking.clientName, campaignId: booking.campaignId, members: campaign.members.map(version),
         },
-        lines: lines.map(({ site, ...line }) => ({ ...version(site), ...line })),
+        lines: lines.map(({ site, startDate, endDate, bookedPrice, poles }) => ({ ...version(site), startDate, endDate, bookedPrice, poles })),
       });
-      saved(campaignName + (campaign ? " updated." : " booked."));
+      saved(campaignName + (release ? " released." : campaign ? " updated." : " booked."));
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -118,7 +123,7 @@ export default function CampaignWizard({ close, saved, campaign, initialSite }) 
               <input type="checkbox" disabled={!priority(s)} checked={!!chosen[s._id]}
                 onChange={e => setChosen({ ...chosen, [s._id]: e.target.checked ? original[s._id] || {} : null })} />
               <span><strong>{s.label || s.address}</strong><small>{s.isKiosk ? "Kiosk" : "Hoarding"}{s.label && s.label !== s.address && " · " + s.address}</small></span>
-              <small>{original[s._id] ? "In campaign" : statuses[s.availability] || "Status missing"}</small>
+              <small>{original[s._id] ? "In campaign" : s.isKiosk && priority(s) ? (s.free ?? s.poles) + " free today" : statuses[s.availability] || "Status missing"}</small>
             </label>)}
           </>}
           {step === 1 && <>
@@ -136,20 +141,29 @@ export default function CampaignWizard({ close, saved, campaign, initialSite }) 
               <legend>{site.label || site.address}</legend>
               <div className="db-fields">
                 <Dates {...line} today={today} change={v => change(site._id, v)} />
-                <label>Booked price (₹)<input className="st-field__input" type="number" min="0.01" step="0.01" max="99999999.99"
+                {site.isKiosk && <label className="db-pole-input">Poles to book
+                  <input className="st-field__input" type="number" required min="1" max={line.limit}
+                    step="1" inputMode="numeric" value={line.poles} aria-label="Poles to book"
+                    onChange={e => change(site._id, { poles: e.target.value })} />
+                  <small className={line.limit && line.poles <= line.limit ? "iv-muted" : "iv-review"}>
+                    {line.limit ? `${line.limit} of ${site.poles} available for these dates` : "No poles free. Change the dates or remove this site."}
+                  </small>
+                </label>}
+                <label className="db-pole-price">Booked price (₹)<input className="st-field__input" type="number" min="0.01" step="0.01" max="99999999.99"
                   required value={line.bookedPrice} onChange={e => change(site._id, { bookedPrice: e.target.value })} /></label>
-                <button type="button" className="iv-link" onClick={() => setChosen({ ...chosen, [site._id]: {} })}>Reset to defaults</button>
+                <button type="button" className="iv-link" onClick={() => change(site._id, { bookedPrice: undefined })}>Use suggested price</button>
               </div>
             </fieldset>)}
           </>}
           {step === 3 && <>
             <h3>{campaignName}</h3><p>{clientName} · Review before saving</p>
             {removed.length > 0 && <div className="iv-release" role="status">
-              <strong>Will become available ({removed.length})</strong>
-              {removed.map(s => <div key={s._id}>{s.label || s.address}</div>)}
+              <strong>Bookings to release ({removed.length})</strong>
+              {removed.map(s => <div key={s._id}>{s.label || s.address}{s.isKiosk && ` · ${s.booking.poles || s.poles} poles`}</div>)}
             </div>}
-            {lines.map(({ site, startDate, endDate, bookedPrice }) => <div className="db-pick" key={site._id}>
+            {lines.map(({ site, startDate, endDate, bookedPrice, poles, limit }) => <div className="db-pick" key={site._id}>
               <span><strong>{site.label || site.address}</strong><small>{formatDate(startDate)} – {formatDate(endDate)}</small>
+                {site.isKiosk && <small>{poles} poles · {limit - poles} left for these dates</small>}
                 <small>Next available {formatDate(afterBooking(endDate))}</small></span>
               <strong>{money(Math.round(Number(bookedPrice) * 100))}</strong>
             </div>)}
@@ -158,9 +172,9 @@ export default function CampaignWizard({ close, saved, campaign, initialSite }) 
         {error && <div className="iv-error" role="alert">{error}</div>}
         <footer>
           <strong>{lines.length} {lines.length === 1 ? "site" : "sites"}{step >= 2 && " · " + money(total)}</strong>
-          {step > 0 && <button className="st-btn" type="button" disabled={busy} onClick={() => { setError(""); setStep(step - 1); }}>Back</button>}
-          <button className="st-btn st-btn--gold" disabled={busy || !lines.length} type="submit">
-            {busy ? "Saving…" : step < 3 ? "Continue" : campaign ? "Save changes" : "Book campaign"} <MdArrowForward />
+          {step > 0 && <button className="st-btn" type="button" disabled={busy} onClick={() => { setError(""); setStep(release ? 0 : step - 1); }}>Back</button>}
+          <button className="st-btn st-btn--gold" disabled={busy || (!lines.length && !release)} type="submit">
+            {busy ? "Saving…" : step < 3 ? "Continue" : release ? "Release poles" : campaign ? "Save changes" : "Book campaign"} <MdArrowForward />
           </button>
         </footer>
       </form>

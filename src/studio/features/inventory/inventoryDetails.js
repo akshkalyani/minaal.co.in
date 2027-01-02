@@ -1,3 +1,5 @@
+import { freePoles } from "../../../shared/data/kioskCapacity";
+
 export const statuses = {
   available: "Available",
   booked: "Booked",
@@ -7,6 +9,9 @@ export const statuses = {
 
 export const statusFilters = {
   ...statuses,
+  partial: "Partly booked",
+  full: "Fully booked",
+  empty: "Fully free",
   review: "Due for review",
   unknown: "Status missing",
   unpriced: "Price missing",
@@ -46,7 +51,25 @@ export function updatedTime(date) {
   });
 }
 
+export function withPoleCapacity(site, today) {
+  if (!site.allocations?.length) return site;
+  const free = freePoles(site, today, today);
+  const pending = site.allocations.filter(b => b.endDate >= today);
+  const changes = new Map();
+  for (const b of pending) {
+    const release = afterBooking(b.endDate);
+    changes.set(release, (changes.get(release) || 0) + b.poles);
+    if (b.startDate > today) changes.set(b.startDate, (changes.get(b.startDate) || 0) - b.poles);
+  }
+  const nextAvailable = [...changes.keys()].sort().find(day => changes.get(day) > 0) || null;
+  return { ...site, free, pending, nextAvailable, released: changes.get(nextAvailable) };
+}
+
 export function siteStatus(site, today) {
+  if (site.allocations?.length) {
+    const free = site.free ?? freePoles(site, today, today);
+    return !free ? "booked" : free < Number(site.poles) ? "partial" : "available";
+  }
   if (!site.availability) return "unknown";
   if (site.nextAvailable && site.nextAvailable <= today) return "review";
   return site.availability;
@@ -55,13 +78,19 @@ export function siteStatus(site, today) {
 export function filterByStatus(sites, filter, today) {
   if (!filter) return sites;
   if (filter === "unpriced") return sites.filter((site) => site.price == null);
-  if (filter === "incomplete") return sites.filter((site) => site.availability === "booked" && !site.booking);
+  if (filter === "incomplete") return sites.filter((site) => site.availability === "booked" && !site.booking && !site.allocations?.length);
   if (filter === "upcoming") {
     const end = addDays(today, 30);
     return sites.filter((site) => site.nextAvailable > today && site.nextAvailable <= end)
       .sort((a, b) => a.nextAvailable.localeCompare(b.nextAvailable));
   }
-  return sites.filter((site) => siteStatus(site, today) === filter);
+  return sites.filter(site => {
+    const status = siteStatus(site, today);
+    if (filter === "full") return status === "booked";
+    if (filter === "empty") return status === "available";
+    if (filter === "booked" && site.pending?.length) return true;
+    return status === filter || (status === "partial" && ["available", "booked"].includes(filter));
+  });
 }
 
 export function monthlyPaise(site) {
@@ -77,7 +106,10 @@ export function money(paise) {
 }
 
 export function monthlyValue(sites) {
-  const priced = sites.map(monthlyPaise).filter((value) => value != null);
+  const priced = sites.map(site => {
+    const rate = monthlyPaise(site);
+    return rate != null && site.free != null ? Math.round(rate * site.free / Number(site.poles)) : rate;
+  }).filter(value => value != null);
   return {
     count: priced.length,
     value: priced.length ? priced.reduce((sum, value) => sum + value, 0) : null,
@@ -85,9 +117,12 @@ export function monthlyValue(sites) {
 }
 
 export function bookedValue(sites) {
-  const priced = sites.filter((site) => site.booking?.bookedPrice != null);
+  const priced = sites.map(site => {
+    const bookings = site.booking ? [site.booking] : site.pending || site.allocations || [];
+    return bookings.length ? bookings.reduce((sum, item) => sum + Math.round(item.bookedPrice * 100), 0) : null;
+  }).filter(value => value != null);
   return {
     count: priced.length,
-    value: priced.length ? priced.reduce((sum, site) => sum + Math.round(site.booking.bookedPrice * 100), 0) : null,
+    value: priced.length ? priced.reduce((sum, value) => sum + value, 0) : null,
   };
 }

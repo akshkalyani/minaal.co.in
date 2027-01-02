@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { kioskUpdate } from "../../server/kiosk.mjs";
+import capacity from "../../src/shared/data/kioskCapacity.js";
 import { getHoardingsCollection } from "../../server/mongo.mjs";
-import { inventoryError, parseSite, siteUpdate, siteVersion } from "../../server/inventory.mjs";
+import { InventoryInputError, inventoryError, parseSite, siteUpdate, siteVersion } from "../../server/inventory.mjs";
 import { requireAuth } from "../_lib/requireAuth.mjs";
 
 export default async function handler(req, res) {
@@ -14,8 +17,25 @@ export default async function handler(req, res) {
 
   try {
     const version = req.method === "POST" ? null : siteVersion(req.body);
-    const site = req.method === "DELETE" ? null : parseSite(req.body, user);
     const sites = await getHoardingsCollection();
+    const stored = version && await sites.findOne(version);
+    const shared = stored?.allocations?.length > 0;
+    if (shared && (req.method === "DELETE" || !req.body.preserveAllocations)) {
+      throw new InventoryInputError("Edit the kiosk campaigns to release their poles first.");
+    }
+    const site = req.method === "DELETE" ? null : parseSite(shared
+      ? { ...req.body, availability: "available", booking: null, nextAvailable: null } : req.body, user);
+    if (shared) {
+      if (!site.isKiosk || capacity.freePoles({ ...stored, poles: site.poles }, "", "9999-12-31") < 0) {
+        throw new InventoryInputError("Keep enough kiosk poles for the existing bookings.");
+      }
+      Object.assign(site, { availability: "booked", allocations: stored.allocations });
+    } else if (site?.isKiosk && site.booking && req.body.booking?.poles != null) {
+      const booking = site.booking;
+      booking.campaignId ||= randomUUID();
+      booking.campaignName ||= booking.clientName + " campaign";
+      Object.assign(site, kioskUpdate(site, booking, req.body.booking.poles));
+    }
 
     if (req.method === "POST") {
       const { insertedId } = await sites.insertOne(site);

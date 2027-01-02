@@ -6,6 +6,7 @@ import { addDays, afterBooking, formatDate, money, monthlyPaise, statuses, updat
 
 function SiteFields({ site }) {
   const { today } = useInventory();
+  const shared = !!site?.allocations?.length;
   const [kiosk, setKiosk] = useState(site?.isKiosk || false);
   const [availability, setAvailability] = useState(site?.availability || "");
   const [startDate, setStartDate] = useState(site?.booking?.startDate || "");
@@ -29,7 +30,7 @@ function SiteFields({ site }) {
             {["Hoarding", "Kiosk"].map((name) => (
               <label key={name}>
                 <input
-                  type="radio" name="type" value={name}
+                  type="radio" name="type" value={name} disabled={shared && name !== "Kiosk"}
                   checked={kiosk === (name === "Kiosk")}
                   onChange={() => {
                     setKiosk(name === "Kiosk");
@@ -110,6 +111,11 @@ function SiteFields({ site }) {
         {kiosk && priceUnit !== "site" && total > 0 && (
           <p className="iv-total">Monthly total for this site <strong>{money(total)}</strong></p>
         )}
+        {shared ? <div className="iv-audit">
+          <strong>{site.free} of {site.poles} poles free today</strong>
+          <p>Open a campaign to change its pole count, price or dates.</p>
+          {site.allocations.map(b => <p key={b.campaignId}>{b.clientName} · {b.poles} poles · {formatDate(b.startDate)} – {formatDate(b.endDate)}</p>)}
+        </div> : <>
         <div className="st-field-row">
           <label className="st-field">
             Availability
@@ -138,6 +144,10 @@ function SiteFields({ site }) {
         {availability === "booked" && (
           <fieldset className="iv-booking">
             <legend>{site?.booking?.campaignName || "Booking details"}</legend>
+            {kiosk && <label className="st-field">Poles to book
+              <input className="st-field__input" name="bookedPoles" type="number" required
+                min="1" step="1" max={counts.poles} defaultValue={counts.poles} inputMode="numeric" />
+            </label>}
             <div className="st-field-row">
               <label className="st-field">
                 Client name
@@ -167,7 +177,7 @@ function SiteFields({ site }) {
             </div>
             <p className="iv-audit" aria-live="polite">
               {site?.booking?.campaignId ? "To change the client for all sites, edit the campaign. " :
-                "Enter the agreed total for the whole site and booking period. "}
+                "Enter the agreed total for this booking period. "}
               {calculatedDate ? `Next available on ${formatDate(calculatedDate)}.` : "The site opens up the day after the end date."}
             </p>
           </fieldset>
@@ -175,6 +185,7 @@ function SiteFields({ site }) {
         {site?.booking && availability !== "booked" && (
           <p className="iv-review">Saving this status will clear the current booking for {site.booking.clientName}.</p>
         )}
+        </>}
       </div>
       {site?.updatedAt && (
         <p className="iv-audit">Last updated {site.updatedBy && <>by {site.updatedBy} · </>}{updatedTime(site.updatedAt)}</p>
@@ -274,6 +285,7 @@ export default function InventoryDialog({ dialog, onClose, onSaved }) {
           displays: form.get("displays"),
           price: form.get("price"),
           priceUnit: form.get("priceUnit") || "site",
+          preserveAllocations: !!site?.allocations?.length,
           availability: form.get("availability"),
           booking: form.get("availability") === "booked" ? {
             campaignId: site?.booking?.campaignId,
@@ -282,6 +294,7 @@ export default function InventoryDialog({ dialog, onClose, onSaved }) {
             startDate: form.get("startDate"),
             endDate: form.get("endDate"),
             bookedPrice: form.get("bookedPrice"),
+            poles: form.get("bookedPoles"),
           } : null,
           nextAvailable: form.get("nextAvailable") || null,
         });

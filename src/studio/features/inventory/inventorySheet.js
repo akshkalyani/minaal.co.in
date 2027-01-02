@@ -101,11 +101,22 @@ export async function downloadInventorySheet(sites) {
     site.widthFt || "", site.heightFt || "", site.backlit ? "Yes" : "No",
     site.isKiosk ? "Yes" : "No", site.poles || "", site.displays || "",
     site.price ?? "", site.price == null ? "" : site.priceUnit || "site",
-    statuses[site.availability] || "", site.nextAvailable || "",
+    site.allocations?.length ? "" : statuses[site.availability] || "", site.allocations?.length ? "" : site.nextAvailable || "",
     site.updatedBy || "", updatedTime(site.updatedAt) || "",
     site.booking?.clientName || "", site.booking?.startDate || "", site.booking?.endDate || "",
     site.booking?.bookedPrice ?? "", site.booking?.campaignName || "", site.booking?.campaignId || "",
   ]));
+  const allocations = (sites || []).flatMap(site => (site.allocations || []).map(b => [
+    site.address, b.clientName, b.campaignName, b.poles, b.startDate, b.endDate, b.bookedPrice, b.campaignId,
+  ]));
+  if (allocations.length) {
+    const sheet = utils.aoa_to_sheet([
+      ["Address", "Client", "Campaign", "Booked poles", "Start", "End", "Booked total (INR)", "Campaign ID"],
+      ...allocations,
+    ]);
+    sheet["!cols"] = [48, 32, 36, 16, 16, 16, 22, 40].map(wch => ({ wch }));
+    utils.book_append_sheet(book, sheet, "Kiosk bookings (reference)");
+  }
   if (!sites) {
     appendSheet("Examples", [
       ["Main Road, near the park", "Park entrance", 20, 10, "Yes", "No", "", "", 20000, "site", "Available"],

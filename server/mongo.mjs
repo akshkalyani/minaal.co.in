@@ -36,3 +36,13 @@ export function getHoardingsCollection() {
   });
   return collectionPromise;
 }
+
+export async function getInvoiceClients() {
+  const sites = await getHoardingsCollection();
+  return sites.client.db(sites.dbName).collection("invoiceClients");
+}
+
+export async function getInvoicesCollection() {
+  const sites = await getHoardingsCollection();
+  return sites.client.db(sites.dbName).collection("invoices");
+}
