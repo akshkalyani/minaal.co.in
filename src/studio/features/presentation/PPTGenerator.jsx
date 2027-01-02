@@ -12,6 +12,7 @@ import {
   MdOutlineAddPhotoAlternate, MdOutlineGridOn, MdOutlineEdit, MdMoreVert,
   MdOutlineWbSunny, MdOutlineDelete, MdOutlineSwapHoriz, MdOutlineBusiness, MdOutlineViewWeek, MdOutlineDvr, MdOutlineLayers,
 } from "react-icons/md";
+import { importSlidePhoto, photoLayers } from "./slidePhoto";
 import { useNavActions } from "../../context/NavActionsContext";
 import { useInventory } from "../../context/InventoryContext";
 
@@ -1138,16 +1139,18 @@ async function parsePPTXFile(file) {
   const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(file);
 
-  const W_EMU = 12192000,
-    H_EMU = 6858000;
   const aNS = "http://schemas.openxmlformats.org/drawingml/2006/main";
   const pNS = "http://schemas.openxmlformats.org/presentationml/2006/main";
-  const rNS =
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const pkgNS = "http://schemas.openxmlformats.org/package/2006/relationships";
   const parser = new DOMParser();
 
+  const presentation = await zip.file("ppt/presentation.xml")?.async("string");
+  const size = parser.parseFromString(presentation || "", "application/xml").getElementsByTagNameNS(pNS, "sldSz")[0];
+  const W_EMU = Number(size?.getAttribute("cx")) || 12192000;
+  const H_EMU = Number(size?.getAttribute("cy")) || 6858000;
+
   const resolveRel = (slideFile, target) => {
+    if (target.startsWith("/")) return target.slice(1);
     const parts = slideFile.split("/");
     parts.pop();
     for (const seg of target.split("/")) {
@@ -1184,28 +1187,6 @@ async function parsePPTXFile(file) {
     return out;
   };
 
-  const getPics = (doc) => {
-    const out = [];
-    for (const pic of doc.getElementsByTagNameNS(pNS, "pic")) {
-      const blip = pic.getElementsByTagNameNS(aNS, "blip")[0];
-      if (!blip) continue;
-      const rId = blip.getAttributeNS(rNS, "embed");
-      if (!rId) continue;
-      const xfrm = pic.getElementsByTagNameNS(aNS, "xfrm")[0];
-      if (!xfrm) continue;
-      const off = xfrm.getElementsByTagNameNS(aNS, "off")[0];
-      if (!off) continue;
-      const x = Math.round(
-        (parseInt(off.getAttribute("x") || 0) / W_EMU) * 100,
-      );
-      const y = Math.round(
-        (parseInt(off.getAttribute("y") || 0) / H_EMU) * 100,
-      );
-      out.push({ x, y, rId });
-    }
-    return out;
-  };
-
   const getRels = async (slideFile) => {
     const relsPath =
       slideFile.replace("ppt/slides/", "ppt/slides/_rels/") + ".rels";
@@ -1232,7 +1213,7 @@ async function parsePPTXFile(file) {
         : ext === "webp"
           ? "image/webp"
           : "image/jpeg";
-    return { data: `data:${mime};base64,${b64}` };
+    return `data:${mime};base64,${b64}`;
   };
 
   const slideFiles = Object.keys(zip.files)
@@ -1250,7 +1231,6 @@ async function parsePPTXFile(file) {
     const xmlStr = await zip.files[slideFile].async("string");
     const doc = parser.parseFromString(xmlStr, "application/xml");
     const shapes = getShapes(doc);
-    const pics = getPics(doc);
     const rels = await getRels(slideFile);
 
     if (shapes.some((s) => s.text === "MEDIA PROPOSAL")) {
@@ -1283,30 +1263,27 @@ async function parsePPTXFile(file) {
     } else {
       const minaal = parseMinaalSlide(shapes);
       const parsed = minaal ?? parseHoardingShapes(shapes.map((s) => s.text));
-      const contentPics = pics.filter((p) => p.x > 1 || p.y > 1);
-      const picList = contentPics.length > 0 ? contentPics : [null];
-      for (const pic of picList) {
-        const sl = newRegularSlide();
-        sl.address = parsed.address;
-        sl.backlit = parsed.backlit;
-        if (parsed.widthFt) {
-          sl.widthFt = parsed.widthFt;
-          sl.heightFt = parsed.heightFt;
-        }
-        if (parsed.isKiosk) {
-          sl.isKiosk = true;
-          sl.poles = parsed.poles || "";
-          sl.displays = parsed.displays || "";
-        }
-        if (parsed.rate) sl.rate = fmtRate(parsed.rate);
-        if (minaal?.specialRate) sl.specialRate = fmtRate(minaal.specialRate);
-        if (minaal?.title) sl.title = minaal.title;
-        if (pic) {
-          const img = await loadSlideImage(slideFile, pic.rId, rels);
-          if (img) sl.photo = img.data;
-        }
-        slides.push(sl);
+      const sl = newRegularSlide();
+      sl.address = parsed.address;
+      sl.backlit = parsed.backlit;
+      if (parsed.widthFt) {
+        sl.widthFt = parsed.widthFt;
+        sl.heightFt = parsed.heightFt;
       }
+      if (parsed.isKiosk) {
+        sl.isKiosk = true;
+        sl.poles = parsed.poles || "";
+        sl.displays = parsed.displays || "";
+      }
+      if (parsed.rate) sl.rate = fmtRate(parsed.rate);
+      if (minaal?.specialRate) sl.specialRate = fmtRate(minaal.specialRate);
+      if (minaal?.title) sl.title = minaal.title;
+      sl.photo = await importSlidePhoto(
+        photoLayers(doc, W_EMU, H_EMU),
+        id => loadSlideImage(slideFile, id, rels),
+        loadImage,
+      );
+      slides.push(sl);
     }
   }
 
@@ -1679,7 +1656,7 @@ const PPTGenerator = () => {
       setSlides(ensureMandatorySlides(newSlides));
       if (title) setProposal(title);
       setSelectedIdx(0);
-      showToast(`Imported ${newSlides.length} slides.`);
+      showToast(`Imported ${newSlides.length} slide${newSlides.length === 1 ? "" : "s"}.`);
     } catch (e) {
       console.error(e);
       showToast("Import failed: " + e.message);
@@ -1699,7 +1676,7 @@ const PPTGenerator = () => {
     try {
       const regularSlides = [];
       let title = "";
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const { slides: parsed, title: t } = await parsePPTXFile(file);
         if (!title && t) title = t;
         regularSlides.push(...parsed.filter((s) => s.type === "regular"));
@@ -2400,7 +2377,7 @@ const PPTGenerator = () => {
         multiple
         style={{ display: "none" }}
         onChange={(e) => {
-          mergePPTX(e.target.files);
+          mergePPTX(Array.from(e.target.files));
           e.target.value = "";
         }}
       />
