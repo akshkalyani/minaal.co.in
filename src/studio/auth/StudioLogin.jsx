@@ -4,7 +4,8 @@ import { login, getSession } from "./auth";
 import "../../styles/studio.css";
 import { studioPath } from "../studioPaths";
 
-const startPage = (session) => studioPath(session.role === "ceo" ? "dashboard" : "inventory");
+const startPage = (session) =>
+  studioPath(session.role === "ceo" ? "dashboard" : "inventory");
 
 const localLoginErrors = {
   403: "Open Studio on localhost to sign in.",
@@ -37,7 +38,8 @@ const StudioLogin = () => {
         setError("Invalid credentials. Please check and try again.");
       }
     } catch (err) {
-      const help = process.env.NODE_ENV === "development" && localLoginErrors[err.status];
+      const help =
+        process.env.NODE_ENV === "development" && localLoginErrors[err.status];
       setError(help || "Sign-in is unavailable. Please try again.");
     } finally {
       setLoading(false);

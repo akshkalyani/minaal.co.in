@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { indiaDate } from "../features/inventory/inventoryDetails";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { indiaDate, withPoleCapacity } from "../features/inventory/inventoryDetails";
 
 const InventoryContext = createContext(null);
 export const useInventory = () => useContext(InventoryContext);
@@ -25,10 +25,11 @@ async function request(path, method, body, signal) {
 }
 
 export function InventoryProvider({ children, dashboard }) {
-  const [sites, setSites] = useState([]);
+  const [records, setSites] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [today, setToday] = useState(indiaDate);
+  const sites = useMemo(() => records.map(site => withPoleCapacity(site, today)), [records, today]);
   const pending = useRef(null);
 
   const refresh = useCallback(async () => {

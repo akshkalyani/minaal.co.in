@@ -45,14 +45,6 @@ const StudioLayout = () => {
 
   return (
     <>
-      <div className="st-mobile-wall">
-        <strong>This tool requires a desktop browser.</strong>
-        Please open this page on a laptop or desktop.
-        <NavLink to={studioPath(isCEO ? "dashboard" : "inventory")}>
-          {isCEO ? "Go to dashboard" : "Go to inventory"}
-        </NavLink>
-      </div>
-
       <NavActionsContext.Provider value={setNavSlot}>
         <div className="st-shell">
           <header className="st-topnav">
@@ -77,11 +69,11 @@ const StudioLayout = () => {
               <NavLink
                 to={studioPath("/ppt")}
                 className={({ isActive }) =>
-                  `st-tnav-link st-desktop-only${isActive ? " st-tnav-link--active" : ""}`
+                  `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
                 }
               >
                 <MdSlideshow size={15} />
-                Proposal Builder
+                <span className="st-wide-label">Proposal Builder</span><span className="st-short-label">Proposals</span>
               </NavLink>
               <NavLink
                 to={studioPath("/inventory")}
@@ -96,7 +88,7 @@ const StudioLayout = () => {
                 <NavLink
                   to={studioPath("/invoice")}
                   className={({ isActive }) =>
-                    `st-tnav-link st-desktop-only${isActive ? " st-tnav-link--active" : ""}`
+                    `st-tnav-link${isActive ? " st-tnav-link--active" : ""}`
                   }
                 >
                   <MdReceiptLong size={15} />

@@ -1,4 +1,4 @@
-import { bookingInvoice } from "./bookingInvoice";
+import { bookingInvoice, runningCampaigns } from "./bookingInvoice";
 
 const site = {
   _id: "a", updatedAt: "v1", availability: "booked", address: "Central Road",
@@ -45,4 +45,34 @@ test("separate campaigns for the same client stay on separate invoices", () => {
   expect(draft.campaignName).toBe("Winter");
   expect(draft.items.map(line => line.site._id)).toEqual(["a", "d"]);
   expect(bookingInvoice(items, { ...selection, id: "c" }).items).toHaveLength(1);
+});
+
+test("only running campaigns are offered, including the first and last day", () => {
+  const today = "2030-05-12";
+  const line = (campaignId, startDate, endDate) => ({
+    ...site, _id: campaignId + startDate,
+    booking: { ...site.booking, campaignId, campaignName: campaignId, startDate, endDate },
+  });
+  const active = runningCampaigns([
+    line("Starts today", today, "2030-05-30"),
+    line("Ends today", "2030-04-01", today),
+    line("Between bookings", "2030-05-01", "2030-05-11"),
+    line("Between bookings", "2030-05-13", "2030-05-30"),
+    line("Scheduled", "2030-05-15", "2030-05-30"),
+    line("Ended", "2030-04-01", "2030-04-30"),
+    { ...site, booking: null },
+  ], today);
+  expect(active.map(c => c.name)).toEqual(["Ends today", "Starts today"]);
+});
+
+test("kiosk invoice uses only the selected campaign's poles and agreed charge", () => {
+  const shared = { ...site, poles: "100", booking: null, allocations: [
+    { ...site.booking, campaignId: "a", poles: 10, bookedPrice: 1000 },
+    { ...site.booking, campaignId: "b", poles: 20, bookedPrice: 3000, clientName: "Second" },
+  ] };
+  expect(bookingInvoice([shared], selection)).toBeNull();
+  const draft = bookingInvoice([shared], { ...selection, campaignId: "b" });
+  expect(draft.clientName).toEqual("Second");
+  expect(draft.items).toHaveLength(1);
+  expect(draft.items[0]).toMatchObject({ site: { bookedPoles: 20 }, rate: "3000", qty: "1", unit: "fixed" });
 });

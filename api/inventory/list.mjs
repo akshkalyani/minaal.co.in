@@ -19,7 +19,7 @@ export default async function handler(req, res) {
       projection: {
         address: 1, label: 1, isKiosk: 1, backlit: 1, widthFt: 1,
         heightFt: 1, poles: 1, displays: 1, updatedAt: 1, updatedBy: 1,
-        price: 1, priceUnit: 1, availability: 1, nextAvailable: 1, booking: 1,
+        price: 1, priceUnit: 1, availability: 1, nextAvailable: 1, booking: 1, allocations: 1,
       },
     }).sort({ addressKey: 1 }).toArray();
     return res.status(200).json({ ok: true, count: hoardings.length, hoardings: withDraftPrices(hoardings) });

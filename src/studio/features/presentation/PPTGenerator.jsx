@@ -719,59 +719,22 @@ const SlidePreview = ({ slide, proposal, choose, applyPhoto }) => {
 
 const PhotoArranger = ({ slide, slideIdx, onUpdate }) => {
   const boxRef = useRef(null);
-  const dragState = useRef({ active: false });
-  const moveRef = useRef(null);
-  const upRef = useRef(null);
-
-  useEffect(
-    () => () => {
-      document.removeEventListener("mousemove", moveRef.current);
-      document.removeEventListener("mouseup", upRef.current);
-    },
-    [],
-  );
-
-  const startDrag = (e) => {
-    e.preventDefault();
-    dragState.current.active = true;
-    const rect = boxRef.current?.getBoundingClientRect() ?? {
-      width: 200,
-      height: 150,
-    };
-    moveRef.current = (ev) => {
-      if (!dragState.current.active) return;
-      onUpdate((prev) =>
-        prev.map((s, i) => {
-          if (i !== slideIdx) return s;
-          const zoom = s.photoScale ?? 1,
-            sens = 1 / zoom;
-          return {
-            ...s,
-            photoX: Math.max(
-              0,
-              Math.min(
-                100,
-                (s.photoX ?? 50) - (ev.movementX / rect.width) * 100 * sens,
-              ),
-            ),
-            photoY: Math.max(
-              0,
-              Math.min(
-                100,
-                (s.photoY ?? 50) - (ev.movementY / rect.height) * 100 * sens,
-              ),
-            ),
-          };
-        }),
-      );
-    };
-    upRef.current = () => {
-      dragState.current.active = false;
-      document.removeEventListener("mousemove", moveRef.current);
-      document.removeEventListener("mouseup", upRef.current);
-    };
-    document.addEventListener("mousemove", moveRef.current);
-    document.addEventListener("mouseup", upRef.current);
+  const dragState = useRef(null);
+  const startDrag = e => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragState.current = { x: e.clientX, y: e.clientY };
+  };
+  const movePhoto = e => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId) || !dragState.current) return;
+    const { width, height } = e.currentTarget.getBoundingClientRect();
+    const dx = (e.clientX - dragState.current.x) / width;
+    const dy = (e.clientY - dragState.current.y) / height;
+    dragState.current = { x: e.clientX, y: e.clientY };
+    onUpdate(prev => prev.map((item, i) => {
+      if (i !== slideIdx) return item;
+      const adjust = (value, delta) => Math.max(0, Math.min(100, (value ?? 50) - delta * 100 / (item.photoScale ?? 1)));
+      return { ...item, photoX: adjust(item.photoX, dx), photoY: adjust(item.photoY, dy) };
+    }));
   };
 
   const zoom = slide.photoScale ?? 1,
@@ -796,7 +759,7 @@ const PhotoArranger = ({ slide, slideIdx, onUpdate }) => {
           Reset
         </button>
       </div>
-      <div ref={boxRef} className="ppt-arranger__box" onMouseDown={startDrag}>
+      <div ref={boxRef} className="ppt-arranger__box" onPointerDown={startDrag} onPointerMove={movePhoto}>
         <img
           src={slide.photo}
           alt=""
@@ -980,7 +943,7 @@ const ContentTab = ({
                 >
                   <span>{site.label && site.label !== site.address ? `${site.label} · ${site.address}` : site.address}</span>
                   {site.isKiosk && (
-                    <span className="ppt-addr-suggestion__tag">Kiosk</span>
+                    <span className="ppt-addr-suggestion__tag">{site.free != null ? `${site.free} poles free` : "Kiosk"}</span>
                   )}
                 </button>
               ))}
@@ -1370,6 +1333,7 @@ const PPTGenerator = () => {
   const [dragOverIdx, setDragOverIdx] = useState(-1);
   const [openMenuIdx, setOpenMenuIdx] = useState(-1);
   const importMenu = useRef(null);
+  const [panel, setPanel] = useState("Slide");
   const [presenting, setPresenting] = useState(false);
   const [photoMode, setPhotoMode] = useState(false);
   const titleRef = useRef(null);
@@ -1430,14 +1394,14 @@ const PPTGenerator = () => {
     if (!setNavSlot) return;
     setNavSlot(
       <div className="ppt-files">
-        <button className="st-btn" disabled={busy} onClick={() => saveRef.current?.()} title="Save an editable draft on this device">
-          <MdOutlineSave /> Save draft
+        <button className="st-btn" aria-label="Save draft" disabled={busy} onClick={() => saveRef.current?.()} title="Save an editable draft on this device">
+          <MdOutlineSave /><span>Save draft</span>
         </button>
         <button className="st-btn" disabled={busy} onClick={() => pdfRef.current?.()} aria-label="Save PDF">
-          <MdOutlinePictureAsPdf /> PDF
+          <MdOutlinePictureAsPdf /><span>PDF</span>
         </button>
         <button className="st-btn st-btn--gold" disabled={busy} onClick={() => exportRef.current?.()}>
-          <MdOutlineFileDownload /> {busy ? "Preparing…" : "Download PPT"}
+          <MdOutlineFileDownload /><span>{busy ? "Preparing…" : "Download PPT"}</span><span className="st-short-label">PPT</span>
         </button>
       </div>,
     );
@@ -1476,6 +1440,7 @@ const PPTGenerator = () => {
   // ── Slide management ────────────────────────────────────────
 
   const addSlide = () => {
+    setPanel("Slide");
     const s = newRegularSlide();
     setSlides((prev) => {
       const tyIdx = prev.findIndex(
@@ -1763,6 +1728,7 @@ const PPTGenerator = () => {
     const cover = slides.find((s) => s.type === "cover");
     if (!cover?.clientName?.trim()) {
       if (coverIdx !== -1) setSelectedIdx(coverIdx);
+      setPanel("Slide");
       showToast("Please enter a client name before downloading.");
       return false;
     }
@@ -2367,7 +2333,14 @@ const PPTGenerator = () => {
   // ── Render ───────────────────────────────────────────────────
 
   return (
-    <div className="ppt-shell">
+    <div className="ppt-shell" data-panel={panel}>
+      <div className="st-phone-tabs">
+        {["Slides", "Slide", "Edit"].map((name, index) => (
+          <button key={name} aria-pressed={panel === name} onClick={() => setPanel(name)}>
+            {[<MdOutlineLayers />, <MdOutlineSlideshow />, <MdOutlineTune />][index]}{name === "Slide" ? "Canvas" : name}
+          </button>
+        ))}
+      </div>
       {/* Hidden file inputs */}
       <input
         ref={photoRef}
@@ -2460,6 +2433,7 @@ const PPTGenerator = () => {
                 .join(" ")}
               onClick={() => {
                 setSelectedIdx(i);
+                setPanel("Slide");
                 setOpenMenuIdx(-1);
               }}
               draggable

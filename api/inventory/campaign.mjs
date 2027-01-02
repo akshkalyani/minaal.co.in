@@ -1,3 +1,4 @@
+import { kioskUpdate } from "../../server/kiosk.mjs";
 import { randomUUID } from "node:crypto";
 import { requireAuth } from "../_lib/requireAuth.mjs";
 import { getHoardingsCollection } from "../../server/mongo.mjs";
@@ -17,18 +18,9 @@ function versions(rows) {
 
 const clientKey = value => value.trim().replace(/\s+/g, " ").toLowerCase();
 
-async function checkMembers(sites, session, original, previous) {
-  const id = original.campaignId;
-  if ((id != null && typeof id !== "string") || typeof original.clientName !== "string") {
-    throw new InventoryInputError("Reopen the campaign and try again.");
-  }
-  const booked = await sites.find(
-    { availability: "booked", "booking.campaignId": id ?? null },
-    { session, projection: { booking: 1, updatedAt: 1 } },
-  ).toArray();
-  const members = booked.filter(s => s.booking?.clientName && clientKey(s.booking.clientName) === clientKey(original.clientName));
-  if (members.length !== previous.size ||
-      members.some(s => previous.get(String(s._id))?.updatedAt !== s.updatedAt)) throw new SiteConflict();
+function matchesCampaign(booking, original) {
+  return booking?.clientName && (booking.campaignId ?? null) === (original.campaignId ?? null)
+    && clientKey(booking.clientName) === clientKey(original.clientName);
 }
 
 export default async function handler(req, res) {
@@ -44,28 +36,47 @@ export default async function handler(req, res) {
     const { clientName, campaignName, lines, original } = req.body || {};
     const editing = req.method === "PUT";
     const previous = editing ? versions(original?.members) : new Map();
-    const selected = versions(lines);
+    if (editing && (typeof original.clientName !== "string" ||
+        (original.campaignId != null && typeof original.campaignId !== "string"))) {
+      throw new InventoryInputError("Reopen the campaign and try again.");
+    }
+    const release = editing && req.body.release === true && Array.isArray(lines) && !lines.length;
+    const selected = release ? new Map() : versions(lines);
     const campaignId = editing && original.campaignId != null ? original.campaignId : randomUUID();
-    const stamp = { updatedAt: new Date().toISOString(), updatedBy: user.name?.trim() || user.sub };
-    const operations = lines.map(line => {
-      const key = line._id.toLowerCase();
-      const filter = previous.get(key) || {
-        ...selected.get(key), availability: { $in: ["available", null, ""] }, booking: null,
-      };
-      const details = availabilityDetails({
+    const changes = new Map(lines.map(line => [line._id.toLowerCase(), {
+      details: availabilityDetails({
         availability: "booked", booking: { ...line, clientName, campaignName, campaignId },
-      });
-      return { updateOne: { filter, update: { $set: { ...details, ...stamp } } } };
-    });
-    for (const [key, filter] of previous) {
-      if (selected.has(key)) continue;
-      operations.push({ updateOne: {
-        filter, update: { $set: { availability: "available", booking: null, nextAvailable: null, ...stamp } },
-      } });
+      }), poles: line.poles,
+    }]));
+    const versionsById = new Map([...selected, ...previous]);
+    const query = [{ _id: { $in: [...versionsById.values()].map(v => v._id) } }];
+    if (editing) {
+      query.push({ "booking.campaignId": original.campaignId ?? null, availability: "booked" });
+      if (original.campaignId) query.push({ "allocations.campaignId": original.campaignId });
     }
     const sites = await getHoardingsCollection();
-    await sites.client.withSession((session) => session.withTransaction(async () => {
-      if (editing) await checkMembers(sites, session, original, previous);
+    await sites.client.withSession(session => session.withTransaction(async () => {
+      const rows = await sites.find({ $or: query }, { session }).toArray();
+      const current = new Map(rows.map(row => [String(row._id), row]));
+      const stamp = { updatedAt: new Date().toISOString(), updatedBy: user.name?.trim() || user.sub };
+      if (editing) {
+        for (const row of rows) {
+          const member = matchesCampaign(row.booking, original) ||
+            row.allocations?.some(b => matchesCampaign(b, original));
+          if (Boolean(member) !== previous.has(String(row._id))) throw new SiteConflict();
+        }
+      }
+      const operations = [...versionsById].map(([key, filter]) => {
+        const row = current.get(key);
+        if (!row || row.updatedAt !== filter.updatedAt) throw new SiteConflict();
+        if (!previous.has(key) && !row.allocations?.length &&
+            (row.booking || (row.availability && row.availability !== "available"))) throw new SiteConflict();
+        const change = changes.get(key);
+        const details = row.isKiosk
+          ? kioskUpdate(row, change?.details.booking, change?.poles, previous.has(key) && original.campaignId)
+          : change?.details || { availability: "available", booking: null, nextAvailable: null };
+        return { updateOne: { filter, update: { $set: { ...details, ...stamp } } } };
+      });
       const result = await sites.bulkWrite(operations, { session });
       if (result.matchedCount !== operations.length) throw new SiteConflict();
     }));

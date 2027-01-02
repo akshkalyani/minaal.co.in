@@ -15,3 +15,11 @@ test("campaign dates span all sites, and legacy bookings stay separate", () => {
   expect(groups).toHaveLength(2);
   expect(groups[0]).toMatchObject({ start: "2030-01-10", end: "2030-02-01", members: sites.slice(0, 2) });
 });
+
+test("a partial kiosk uses proportional prices for site, display and pole rates", () => {
+  const site = { isKiosk: true, poles: "100", displays: "200", price: 1000 };
+  const rate = priceUnit => suggestedPrice({ ...site, priceUnit }, "2030-05-01", "2030-05-31", "10");
+  expect(rate("site")).toBe("100.00");
+  expect(rate("pole")).toBe("10000.00");
+  expect(rate("display")).toBe("20000.00");
+});
